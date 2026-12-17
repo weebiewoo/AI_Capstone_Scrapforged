@@ -12,7 +12,7 @@ import streamlit as st
 
 import dice
 import narrator
-from engine import (ENEMY_HIT_MAX, ENEMY_HIT_MIN, EXP_PER_LEVEL, FISTS, MAX_HP, SLOTS,
+from engine import (ENEMY_HIT_MAX, ENEMY_HIT_MIN, EVADE_TARGET, EXP_PER_LEVEL, INSPECT_TARGET, FISTS, MAX_HP, SLOTS,
                     WEAK_POINT_BONUS, GameState)
 
 st.set_page_config(page_title="Scrapforged", page_icon="⚙️", layout="wide")
@@ -337,17 +337,17 @@ elif show_quick:
                 if st.button(f"⚔️ {weapon.name}", key=f"atk_{slot}", help=f"{weapon.damage} damage + 1d6"):
                     act(f"I attack with my {weapon.name}!", game.attack, slot)
                     st.rerun()
-            if st.button("🔍 Inspect", help=f"Perception roll: on 4+, +{WEAK_POINT_BONUS} damage next attack"):
+            if st.button("🔍 Inspect", help=f"Perception roll: on {INSPECT_TARGET}+, +{WEAK_POINT_BONUS} damage next attack"):
                 act("I look for a weak point.", game.inspect)
                 st.rerun()
             if st.button("🛡️ Brace", help="Take half damage this turn"):
                 act("I brace myself.", game.brace)
                 st.rerun()
-            if st.button("💨 Evade", help="Evasion roll: on 4+, dodge the hit completely"):
+            if st.button("💨 Evade", help=f"Evasion roll: on {EVADE_TARGET}+, dodge the hit completely"):
                 act("I dive for cover.", game.evade)
                 st.rerun()
             if st.button("💨⚔️ Dodge & counter",
-                         help="Evasion roll: on 4+, dodge AND strike back with your best ready weapon. On a miss, no counter."):
+                         help=f"Evasion roll: on {EVADE_TARGET}+, dodge AND strike back with your best ready weapon. On a miss, no counter."):
                 act("I dodge and counter!", game.reaction_combo, "evade")
                 st.rerun()
     elif game.pending_salvage:
