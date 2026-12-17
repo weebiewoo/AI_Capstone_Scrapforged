@@ -34,6 +34,10 @@ Each turn in a fight, the player picks one action. The enemy then hits back for 
 | Evade | Dive for cover. On 10+ on a d20, the enemy's hit misses completely | Evasion roll (d20) |
 | Dodge & counter (hidden) | Evade, and only if the dodge works, strike back at once with a weapon | Evasion roll (d20), then damage roll (d6) |
 | Block & counter (hidden) | Brace (take half damage), then always strike back at half damage | Damage roll (d6) |
+| Close in | From Far, charge to melee range. The enemy is closing in too, so nobody is hit | none |
+| Back off | From Near, break away to Far. On 10+ on a d20, the enemy's strike misses | Back-off roll (d20) |
+
+**Range and ambushes.** Every fight has a range: **Far** or **Near**. Normal fights start Far: only ranged weapons can hit, and the enemy spends its turn closing in instead of attacking, after which the fight is Near. A melee attack typed at Far becomes a charge (Close in). Backing off returns you to Far, so a ranged weapon gets another free shot. Some fights are **ambushes** (the Cathedral of Chains): the enemy drops on you, the fight starts Near and it strikes first. The enemy panel shows the range and flags ambushes. Each enemy strike rolls 10 to 20 on its own die, so every damage number on screen has a visible roll.
 | Improvise | Any creative stunt you type, like "I throw ash in its eyes" (see below) | Check roll (d20) |
 
 **Improvised actions: the AI is the DM, the code is the rulebook.** When the player types a creative tactic that isn't a plain attack or dodge, Gemini acts like a tabletop DM: it picks the closest effect from a fixed menu in `engine.py` and how hard the stunt is. The code rolls a d20 against that difficulty and applies the effect only on a success. Gemini can't invent HP, EXP, loot or new effects, and it can't make a strong effect cheap: each effect has a minimum difficulty that the engine enforces.
@@ -58,13 +62,13 @@ Difficulties are easy 8+, normal 12+ and hard 16+ on a d20. A failed stunt does 
 
 Each loadout slot holds its own weapon with its own damage and cooldown. A weapon with cooldown 2 can't fire again for the next 2 turns, so the player rotates between weapons. The stone fists are always ready.
 
-| Weapon | Slot | Damage | Cooldown |
-| --- | --- | --- | --- |
-| Stone Fists | always available | 8 | 0 |
-| Rusted Halberd Arm | arm | 14 | 1 |
-| Flail of Penance | arm | 18 | 1 |
-| Bolt-Thrower Mount | shoulder | 22 | 2 |
-| Corrupted Crown-Cannon | shoulder | 32 | 3 |
+| Weapon | Slot | Damage | Cooldown | Reach |
+| --- | --- | --- | --- | --- |
+| Stone Fists | always available | 8 | 0 | melee |
+| Rusted Halberd | arm | 14 | 1 | melee |
+| Flail of Penance | arm | 18 | 1 | melee |
+| Bolt-Thrower | shoulder | 22 | 2 | ranged |
+| Corrupted Crown-Cannon | shoulder | 32 | 3 | ranged |
 
 Defeated enemies drop their weapon as salvage: equip it, or scrap it for +10 EXP. Every 50 EXP is a level, worth +5 damage on every attack. The golem repairs 22 HP between locations.
 

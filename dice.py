@@ -42,6 +42,10 @@ def roll_from_facts(facts: dict) -> dict | None:
         return check_roll(facts, "check_roll", f"{facts['difficulty'].title()} check (need {facts['needed']}+)",
                           facts["effect_description"].capitalize() + "!" if facts["success"] else "It fails",
                           facts["success"], "#9e9e9e")
+    if action == "back_off":
+        return check_roll(facts, "back_off_roll", f"Back-off roll (need {facts['needed']}+)",
+                          "Broke away to Far!" if facts["escaped"] else f"Caught! Hit for {facts['damage_taken']}",
+                          facts["escaped"], "#e53935")
     if action == "inspect":
         return check_roll(facts, "perception_roll", f"Perception roll (need {facts['needed']}+)",
                           "Weak point found!" if facts["weak_point_found"] else "No opening",
@@ -54,7 +58,7 @@ def enemy_roll_from_facts(facts: dict) -> dict | None:
 
     Evade already shows the hit on its own die, so it gets no second one.
     """
-    if "enemy_roll" not in facts or facts.get("action") == "evade":
+    if "enemy_roll" not in facts or facts.get("action") in ("evade", "back_off"):
         return None
     taken = facts["damage_taken"]
     if facts.get("enemy_missed_because"):

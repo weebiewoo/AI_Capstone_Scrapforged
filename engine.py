@@ -28,6 +28,7 @@ BRACE_FACTOR = 0.5  # bracing halves the enemy's next hit
 BLOCK_COUNTER_FACTOR = 0.5  # a counter from behind a block lands at half damage
 CHECK_DIE = 20  # success/fail checks (evasion, perception) roll a d20, TTRPG-style
 EVADE_TARGET = 10  # evading needs 1d20 >= this to dodge the hit completely (55%)
+BACK_OFF_TARGET = 10  # backing off to Far range needs 1d20 >= this
 INSPECT_TARGET = 10  # perception roll: 1d20 >= this reveals a weak point (55%)
 WEAK_POINT_MULTIPLIER = 1.5  # the next attack after a weak point is found does 1.5x damage
 REPAIR_ON_ADVANCE = 22  # field repairs between locations (capped at MAX_HP)
@@ -60,6 +61,7 @@ class Weapon:
     damage: int
     cooldown: int  # turns it can't fire after being used (0 = every turn)
     kind: str  # "arm", "shoulder" or "fists"
+    ranged: bool = False  # ranged weapons can hit from Far; melee ones need Near
 
     def fits(self, slot: str) -> bool:
         """Return True if this weapon can mount on the given slot."""
@@ -80,6 +82,7 @@ class Location:
     name: str
     description: str
     enemy: Enemy
+    ambush: bool = False  # the enemy springs from hiding: the fight starts Near, it strikes first
 
 
 FIST_ATTACK = Weapon("Stone Fists", 8, 0, "fists")
@@ -91,22 +94,23 @@ def build_world() -> list[Location]:
         Location(
             "Ashen Watchpost",
             "A burned border fort where the faction's patrols gather.",
-            Enemy("Faction Sentry Golem", 30, Weapon("Rusted Halberd Arm", 14, 1, "arm")),
+            Enemy("Faction Sentry Golem", 30, Weapon("Rusted Halberd", 14, 1, "arm")),
         ),
         Location(
             "Drowned Mill Town",
             "A flooded town whose waterwheels now power faction forges.",
-            Enemy("Forge Warden", 45, Weapon("Bolt-Thrower Mount", 22, 2, "shoulder")),
+            Enemy("Forge Warden", 45, Weapon("Bolt-Thrower", 22, 2, "shoulder", ranged=True)),
         ),
         Location(
             "Cathedral of Chains",
             "A captured cathedral used as the faction's prison.",
             Enemy("Iron Inquisitor", 60, Weapon("Flail of Penance", 18, 1, "arm")),
+            ambush=True,  # it drops from the rafters
         ),
         Location(
             "The Sunken Throne",
             "The faction's seat of power, where something older stirs.",
-            Enemy("The High Regent", 90, Weapon("Corrupted Crown-Cannon", 32, 3, "shoulder")),
+            Enemy("The High Regent", 90, Weapon("Corrupted Crown-Cannon", 32, 3, "shoulder", ranged=True)),
         ),
     ]
 
@@ -128,6 +132,7 @@ class GameState:
     weak_point: bool = False  # set by a successful inspect, used by the next attack
     advantage: bool = False  # after a failed d20 check, the next one rolls 2d20, keeps the higher
     free_inspect: bool = True  # the first inspect each fight is a free action
+    far: bool = True  # range: every fight starts Far; the enemy must close in to strike
     # Status effects on the enemy from improvised actions: name -> attacks left.
     enemy_effects: dict[str, int] = field(default_factory=dict)
 
@@ -166,9 +171,14 @@ class GameState:
         return self.weapon_in(slot) is not None and self.cooldowns.get(slot, 0) == 0
 
     def ready_attacks(self) -> list[str]:
-        """Every slot that can attack this turn, strongest first."""
+        """Every slot that can attack this turn, strongest first (at Far, ranged first)."""
         slots = [s for s in (*SLOTS, FISTS) if self.is_ready(s)]
-        return sorted(slots, key=lambda s: self.weapon_in(s).damage, reverse=True)
+        return sorted(slots, key=lambda s: (self.far and self.weapon_in(s).ranged,
+                                            self.weapon_in(s).damage), reverse=True)
+
+    def can_reach(self, slot: str) -> bool:
+        """True if the weapon in this slot can hit the enemy at the current range."""
+        return not self.far or self.weapon_in(slot).ranged
 
     @property
     def is_dead(self) -> bool:
@@ -207,6 +217,10 @@ class GameState:
         if not self.is_ready(slot):
             turns = self.cooldowns[slot]
             raise ValueError(f"The {weapon.name} is still recharging ({turns} more turn{'s' if turns > 1 else ''}).")
+        if not self.can_reach(slot):
+            # A melee swing from Far becomes a charge: you close the distance
+            # instead of striking (the enemy meets you halfway, no hits).
+            return self.close_in(weapon.name)
 
         roll = random.randint(1, PLAYER_DIE)
         normal = weapon.damage + self.level_bonus + roll
@@ -347,6 +361,35 @@ class GameState:
         facts.update(self._enemy_hits())
         return facts
 
+    def close_in(self, weapon: str | None = None) -> dict:
+        """Charge from Far to Near. Uses your turn; the enemy closes too, so no hits."""
+        self._require_combat()
+        if not self.far:
+            raise ValueError("You're already toe to toe with it.")
+        self._tick_cooldowns()
+        self.far = False
+        facts = {"action": "close_in", "enemy": self.enemy.name, "range": "near", "damage_taken": 0}
+        if weapon:
+            facts["wanted_to_swing"] = weapon  # the melee attack that needed the charge
+        return facts
+
+    def back_off(self) -> dict:
+        """d20 check to break away to Far. On a success its strike misses you."""
+        self._require_combat()
+        if self.far:
+            raise ValueError("You're already out of its reach.")
+        self._tick_cooldowns()
+        check = self._check(BACK_OFF_TARGET)
+        facts = {"action": "back_off", "enemy": self.enemy.name, "back_off_roll": check["roll"],
+                 "dice": check["rolls"], "needed": BACK_OFF_TARGET, "escaped": check["success"]}
+        if check["success"]:
+            self.far = True
+            facts.update(range="far", damage_taken=0, player_hp_left=self.hp, player_dead=False)
+        else:
+            facts.update(range="near")
+            facts.update(self._enemy_hits())
+        return facts
+
     def _check(self, target: int) -> dict:
         """Roll a d20 check, D&D style: with advantage (2d20, keep the higher) after a failure.
 
@@ -377,7 +420,14 @@ class GameState:
         return True
 
     def _enemy_hits(self, factor: float = 1) -> dict:
-        """The enemy's counter-attack, scaled by factor and its status effects."""
+        """The enemy's counter-attack, scaled by factor and its status effects.
+
+        At Far range the enemy can't reach you: it spends its turn closing in.
+        """
+        if self.far:
+            self.far = False
+            return {"enemy_advanced": True, "range": "near", "damage_taken": 0,
+                    "player_hp_left": self.hp, "player_dead": False}
         facts = {}
         for miss_effect in ("stagger", "blind"):
             if self.enemy_effects.get(miss_effect, 0) > 0:
@@ -454,11 +504,17 @@ class GameState:
         self.weak_point = False
         self.enemy_effects = {}
         self.free_inspect = True  # a new enemy to size up
+        self.far = not self.location.ambush  # normal fights start at range
         hp_before = self.hp
         self.hp = min(MAX_HP, self.hp + REPAIR_ON_ADVANCE)
-        return {
+        repaired = self.hp - hp_before
+        ambush = {}
+        if self.location.ambush:  # it strikes first, before you can act
+            ambush = {"ambush": True, **self._enemy_hits()}
+        return {**ambush,
             "action": "advance",
-            "hp_repaired": self.hp - hp_before,
+            "hp_repaired": repaired,
+            "range": "far" if self.far else "near",
             "location": self.location.name,
             "description": self.location.description,
             "enemy": self.enemy.name,
@@ -473,13 +529,15 @@ class GameState:
             return "The boss is destroyed and the realm is free."
         if self.in_combat:
             arms = ", ".join(
-                f"{s}: {w.name} ({'ready' if self.is_ready(s) else 'recharging'})"
+                f"{s}: {w.name} ({'ranged' if w.ranged else 'melee'}, "
+                f"{'ready' if self.is_ready(s) else 'recharging'})"
                 for s in (*SLOTS, FISTS) if (w := self.weapon_in(s))
             )
             effects = ", ".join(self.enemy_effects) or "none"
             return (f"At {self.location.name}, fighting the {self.enemy.name} "
-                    f"(enemy HP {self.enemy_hp}, player HP {self.hp}). Weapons: {arms}. "
-                    f"Enemy conditions: {effects}.")
+                    f"(enemy HP {self.enemy_hp}, player HP {self.hp}). Range: "
+                    f"{'FAR (only ranged weapons reach)' if self.far else 'NEAR (melee range)'}. "
+                    f"Weapons: {arms}. Enemy conditions: {effects}.")
         if self.pending_salvage:
             w = self.pending_salvage
             return (f"The enemy is destroyed. Salvage on the ground: {w.name} "

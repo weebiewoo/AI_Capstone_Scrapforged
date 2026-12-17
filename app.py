@@ -12,7 +12,7 @@ import streamlit as st
 
 import dice
 import narrator
-from engine import (PLAYER_DIE, ENEMY_HIT_MAX, ENEMY_HIT_MIN, EVADE_TARGET, EXP_PER_LEVEL, INSPECT_TARGET, FISTS, MAX_HP, SLOTS,
+from engine import (PLAYER_DIE, BACK_OFF_TARGET, ENEMY_HIT_MAX, ENEMY_HIT_MIN, EVADE_TARGET, EXP_PER_LEVEL, INSPECT_TARGET, FISTS, MAX_HP, SLOTS,
                     WEAK_POINT_MULTIPLIER, IMPROVISE_EFFECTS, GameState)
 
 st.set_page_config(page_title="Scrapforged", page_icon="⚙️", layout="wide")
@@ -80,6 +80,7 @@ def new_game() -> None:
         "location": game.location.name,
         "description": game.location.description,
         "enemy": game.enemy.name,
+        "range": "far",
     })
 
 
@@ -101,6 +102,14 @@ def run_move(game: GameState, move: dict, text: str) -> dict:
     """Run ONE interpreted move in the engine and return its facts (raises if illegal)."""
     action = move["action"]
     slot = move.get("slot", "any")
+    if action == "advance" and game.in_combat:
+        action = "close_in"  # "advance on it" mid-fight means move toward it
+    if action == "close_in" and not game.far:
+        action = "attack"  # already close: charging in is just an attack
+    if action == "close_in":
+        return game.close_in()
+    if action == "back_off":
+        return game.back_off()
     if action == "attack":
         if slot == "any":  # Gemini didn't name one, or keywords were used
             slot = game.find_slot(text)
@@ -266,11 +275,10 @@ def add_side_panel_css(left: bool, right: bool) -> None:
 if "game" not in st.session_state:
     new_game()
 elif not isinstance(st.session_state.game, GameState):
-    # The code was updated while this tab was open: the saved game still uses the
-    # OLD class (old rules). Move its data onto the new class instead of crashing.
-    fresh = GameState()
-    fresh.__dict__.update(st.session_state.game.__dict__)
-    st.session_state.game = fresh
+    # The code was updated while this tab was open: the saved game was built from
+    # the OLD classes (old rules, old weapons), so start a fresh run with the new ones.
+    new_game()
+    st.session_state.note = "The game's rules were updated, so a new run has started."
 game: GameState = st.session_state.game
 
 # --- Header with panel toggles --------------------------------------------
@@ -328,7 +336,8 @@ with st.container(key="player_panel"):
         else:
             status = f"recharging, {game.cooldowns[slot]} turn(s)"
         cd = f", cooldown {weapon.cooldown}" if weapon.cooldown else ""
-        st.write(f"**{label}:** {weapon.name}  \n{weapon.damage} dmg{cd} · *{status}*")
+        reach = "ranged" if weapon.ranged else "melee"
+        st.write(f"**{label}:** {weapon.name}  \n{weapon.damage} dmg{cd}, {reach} · *{status}*")
 
     st.markdown("**Location**")
     st.write(f"{game.location.name}  ({game.location_index + 1}/{len(game.world)})")
@@ -344,8 +353,12 @@ with st.container(key="enemy_panel"):
     st.subheader("Enemy status")
     enemy = game.enemy
     if game.in_combat or game.pending_salvage is not None:
-        st.markdown(f"**{enemy.name}**" + ("  · *Boss*" if game.is_boss else ""))
+        st.markdown(f"**{enemy.name}**" + ("  · *Boss*" if game.is_boss else "")
+                    + ("  · *Ambush!*" if game.location.ambush else ""))
         hp_bar("HP", game.enemy_hp, enemy.hp, "#e53935")
+        if game.in_combat:
+            st.markdown("**Range:** 🏹 Far, only ranged weapons reach" if game.far
+                        else "**Range:** ⚔️ Near, melee range")
         if game.enemy_hp == 0:
             st.caption("Destroyed")
         if game.enemy_effects:
@@ -421,8 +434,16 @@ elif show_quick:
     st.caption("Quick actions")
     if game.in_combat:
         with st.container(horizontal=True):
+            if game.far:
+                if st.button("🏃 Close in", help="Charge to melee range. The enemy is closing in too, so nobody gets hit"):
+                    queue_turn("I charge in!", lambda: act(None, game.close_in))
+            else:
+                if st.button("↩️ Back off", help=f"d20 check: on {BACK_OFF_TARGET}+, break away to Far range and its strike misses"):
+                    queue_turn("I back off!", lambda: act(None, game.back_off))
             for slot in game.ready_attacks():
                 weapon = game.weapon_in(slot)
+                if not game.can_reach(slot):
+                    continue  # melee weapons can't reach from Far
                 if st.button(f"⚔️ {weapon.name}", key=f"atk_{slot}", help=f"{weapon.damage} damage + 1d{PLAYER_DIE}"):
                     queue_turn(f"I attack with my {weapon.name}!", lambda s=slot: act(None, game.attack, s))
             free = " Free action: your first inspect each fight doesn't use your turn." if game.free_inspect else ""

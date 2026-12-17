@@ -63,6 +63,12 @@ Rules you must follow:
    Use the player's words for where they take cover, but keep the outcome.
    "inspect" is a perception roll: describe whether they spot a weak point. If
    it has "free_action": true it was a quick glance and the enemy did NOT attack.
+   RANGE: fights are at "far" or "near" range. Only ranged weapons hit from far.
+   "enemy_advanced": true means the enemy spent its turn closing the distance and
+   did NOT attack. "close_in" means the player charged in (no hits). "back_off"
+   is a d20 check: "escaped" true means they broke away to far range and the
+   enemy's strike missed. "ambush": true means the enemy sprang from hiding and
+   struck first as the player arrived. Never describe a melee hit from far.
 7. "improvise" is a creative stunt checked with a d20 against "needed". Describe
    the attempt in the player's words. If "success" is true, show exactly the
    "effect_description" happening; if false, the stunt fails. "enemy_missed_because"
@@ -93,7 +99,10 @@ Moves:
 - "equip": mount, attach or keep the salvaged weapon. Set "slot" if the player
   names a slot or side; otherwise "slot" is "any".
 - "scrap": break down, melt or discard the salvaged weapon for experience.
-- "advance": travel onward, leave, march to the next place.
+- "close_in": move toward the enemy, charge in, advance on it, get in close.
+- "back_off": retreat, fall back, back away, put distance between you and it.
+- "advance": travel onward, leave, march to the next place (only when no
+  fight is happening; mid-fight "advance on it" is close_in).
 - "improvise": a creative tactic that isn't a plain attack, dodge or block, but
   could clearly hinder the enemy (throw sand in its eyes, collapse a pillar on
   it, jam its joints with a chain). You are the DM: set "effect" to the closest
@@ -118,8 +127,8 @@ MOVE_SCHEMA = {
     "properties": {
         "action": {
             "type": "STRING",
-            "enum": ["attack", "inspect", "brace", "evade", "improvise", "equip", "scrap",
-                     "advance", "free_action", "off_topic"],
+            "enum": ["attack", "inspect", "brace", "evade", "improvise", "close_in", "back_off",
+                     "equip", "scrap", "advance", "free_action", "off_topic"],
         },
         "slot": {
             "type": "STRING",
@@ -228,11 +237,13 @@ MOVE_WORDS = {
     "equip": ("equip", "mount", "attach", "install"),
     "scrap": ("scrap", "melt", "dismantle", "discard"),
     "advance": ("advance", "march", "onward", "next", "leave", "travel", "go"),
+    "close_in": ("approach", "close", "rush", "charge"),
+    "back_off": ("retreat", "withdraw", "backpedal", "flee"),
     "inspect": ("inspect", "examine", "scan", "study", "search"),
     "evade": ("evade", "dodge", "cover", "duck", "hide", "sidestep"),
     "brace": ("brace", "block", "defend", "guard", "shield", "parry", "deflect"),
     "attack": ("attack", "hit", "strike", "punch", "smash", "fight", "shoot",
-               "kill", "slash", "stab", "crush", "charge", "swing", "fire",
+               "kill", "slash", "stab", "crush", "swing", "fire",
                "counter", "riposte"),
 }
 SHORT_COMMAND_WORDS = 3  # only inputs this short skip Gemini
@@ -254,6 +265,9 @@ def _move_words(words: list[str]) -> list[str]:
     for i, word in enumerate(words):
         if word == "cover" and i > 0 and words[i - 1] not in COVER_LEAD_INS:
             continue  # "cover letter", "cover story": not taking cover
+        if word == "back" and i + 1 < len(words) and words[i + 1] in ("off", "away"):
+            found.append("back_off")  # "back off", "back away"
+            continue
         found += [move for move, keys in MOVE_WORDS.items() if word in keys]
     return found
 
@@ -313,8 +327,21 @@ def fallback(facts: dict) -> str:
         return " ".join(fallback(step) for step in facts["steps"])
     if action == "counter_missed":
         return f"No counter-attack: {facts['reason']}"
+    if facts.get("enemy_advanced"):  # at far range the enemy only closes in
+        quiet = {k: v for k, v in facts.items() if k not in ("enemy_advanced", "damage_taken")}
+        quiet["no_enemy_hit"] = True
+        return fallback(quiet) + f" The {facts['enemy']} closes the distance instead of attacking."
     if action in ("start", "advance"):
-        return f"You arrive at {facts['location']}. {facts['description']} A {facts['enemy']} blocks the way."
+        text = f"You arrive at {facts['location']}. {facts['description']} A {facts['enemy']} blocks the way."
+        if facts.get("ambush"):
+            text += f" Ambush! It strikes first for {facts['damage_taken']}."
+        return text
+    if action == "close_in":
+        return f"You charge across the gap and close in on the {facts['enemy']}."
+    if action == "back_off":
+        if facts["escaped"]:
+            return f"You break away (rolled {facts['back_off_roll']}) and put distance between you and the {facts['enemy']}."
+        return f"You try to back off (rolled {facts['back_off_roll']}) but it keeps pace and hits you for {facts['damage_taken']}."
     if action == "attack":
         line = f"Your {facts['weapon']} hits the {facts['enemy']} for {facts['damage_dealt']} damage."
         if facts.get("enemy_destroyed"):
@@ -327,9 +354,11 @@ def fallback(facts: dict) -> str:
     if action == "scrap":
         return f"You break down the {facts['weapon']} for {facts['exp_gained']} EXP."
     if action == "brace":
+        if "damage_taken" not in facts:
+            return "You raise your guard."
         return f"You raise your guard. The {facts['enemy']} hits for only {facts['damage_taken']}."
     if action == "evade":
-        if facts["dodged"]:
+        if facts["dodged"] or "damage_taken" not in facts:
             return f"You dive for cover (rolled {facts['evade_roll']}) and the {facts['enemy']}'s blow misses."
         return f"You try to take cover (rolled {facts['evade_roll']}), but the {facts['enemy']} hits for {facts['damage_taken']}."
     if action == "improvise":
@@ -338,6 +367,8 @@ def fallback(facts: dict) -> str:
         text = f"You try something bold (rolled {facts['check_roll']}, needed {facts['needed']}). {outcome}"
         if facts.get("enemy_destroyed"):
             return text + f" The {facts['enemy']} is destroyed!"
+        if "damage_taken" not in facts:
+            return text
         return text + f" The {facts['enemy']} hits you for {facts['damage_taken']}."
     if action == "inspect":
         if facts["weak_point_found"]:
