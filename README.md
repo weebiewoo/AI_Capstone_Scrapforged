@@ -33,6 +33,7 @@ Each turn in a fight, the player picks one action. The enemy then hits back for 
 | Brace | Take half damage this turn | none |
 | Evade | Dive for cover. On 10+ on a d20, the enemy's hit misses completely | Evasion roll (d20) |
 | Dodge & counter | Evade, and only if the dodge works, strike back at once with a weapon | Evasion roll (d20), then damage roll (d6) |
+| Block & counter | Brace (take half damage), then always strike back at half damage | Damage roll (d6) |
 | Improvise | Any creative stunt you type, like "I throw ash in its eyes" (see below) | Check roll (d20) |
 
 **Improvised actions: the AI is the DM, the code is the rulebook.** When the player types a creative tactic that isn't a plain attack or dodge, Gemini acts like a tabletop DM: it picks the closest effect from a fixed menu in `engine.py` and how hard the stunt is. The code rolls a d20 against that difficulty and applies the effect only on a success. Gemini can't invent HP, EXP, loot or new effects, and it can't make a strong effect cheap: each effect has a minimum difficulty that the engine enforces.
@@ -49,6 +50,7 @@ Difficulties are easy 8+, normal 12+ and hard 16+ on a d20. A failed stunt does 
 
 **Combo turns.** One message can hold up to two moves, with TTRPG-style rules:
 - **Evade or Inspect, then attack** ("I dodge and counter!", "find a weak spot and strike"). The second move only happens if the first roll succeeds: a successful dodge or a spotted weak point opens the enemy up for an immediate attack. A failed roll loses the attack.
+- **Brace, then attack** ("I block and counter", "parry and riposte"). No roll needed: you take half damage and always strike back, but only at half damage. It's the safe option, while Dodge & counter is the gamble.
 - **Two non-combat moves** ("scrap it and march on") simply happen in order.
 - **Anything else** ("attack twice") resolves only the first move, and the narrator shows the second one not happening.
 

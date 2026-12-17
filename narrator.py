@@ -76,7 +76,7 @@ Rules you must follow:
 INTERPRETER_PROMPT = """You turn a player's typed message in a fantasy golem text
 adventure into game moves. Reply with JSON only: {"moves": [...]}, holding ONE
 move, or TWO if the player clearly does two things in order ("I dodge and
-counter" = evade, then attack). Never more than two.
+counter" = evade, then attack; "I block and counter" = brace, then attack). Never more than two.
 
 Moves:
 - "attack": any attempt to fight, hit, shoot or damage the enemy. Set "slot" to
@@ -225,7 +225,7 @@ MOVE_WORDS = {
     "advance": ("advance", "march", "onward", "next", "leave", "travel", "go"),
     "inspect": ("inspect", "examine", "scan", "study", "search"),
     "evade": ("evade", "dodge", "cover", "duck", "hide", "sidestep"),
-    "brace": ("brace", "block", "defend", "guard", "shield"),
+    "brace": ("brace", "block", "defend", "guard", "shield", "parry"),
     "attack": ("attack", "hit", "strike", "punch", "smash", "fight", "shoot",
                "kill", "slash", "stab", "crush", "charge", "swing", "fire",
                "counter", "riposte"),
@@ -275,7 +275,7 @@ def match_keywords(player_text: str, strict: bool = True) -> list[dict] | None:
         return None
     if strict and len(set(found)) > 1:
         # One short mixed command we can still read safely: "dodge and counter".
-        combo = found[0] in ("evade", "inspect") and set(found[1:]) == {"attack"}
+        combo = found[0] in ("evade", "inspect", "brace") and set(found[1:]) == {"attack"}
         if not combo:
             return None
     moves = [found[0]] + [m for m in found[1:] if m != found[0]][:MAX_MOVES - 1]
@@ -314,6 +314,8 @@ def fallback(facts: dict) -> str:
         line = f"Your {facts['weapon']} hits the {facts['enemy']} for {facts['damage_dealt']} damage."
         if facts.get("enemy_destroyed"):
             return line + f" It collapses, leaving behind: {facts['salvage']}."
+        if "damage_taken" not in facts:  # a counter-attack: the enemy already struck
+            return line
         return line + f" It hits back for {facts['damage_taken']}."
     if action == "equip":
         return f"You bolt the {facts['weapon']} onto your golem's {facts['slot'].replace('_', ' ')}."

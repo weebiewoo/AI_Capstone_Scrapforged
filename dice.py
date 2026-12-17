@@ -17,6 +17,10 @@ def roll_from_facts(facts: dict) -> dict | None:
     if action == "attack":
         roll = facts["player_roll"]
         bonus = facts.get("weak_point_bonus", 0)
+        factor = facts.get("damage_factor", 1)
+        if factor != 1:  # a half-damage counter from behind a block
+            return {"label": "Counter roll (half damage)", "value": roll, "sides": PLAYER_DIE,
+                    "result": f"{facts['damage_dealt']} damage", "colour": "#ff9800"}
         base = facts["damage_dealt"] - roll - bonus
         detail = f"({base} + {roll}) × {WEAK_POINT_MULTIPLIER} weak point" if bonus else f"{base} + {roll}"
         return {"label": "Damage roll", "value": roll, "sides": PLAYER_DIE,

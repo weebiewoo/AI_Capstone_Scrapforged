@@ -25,6 +25,7 @@ EXP_PER_LEVEL = 50
 DAMAGE_PER_LEVEL = 5
 PLAYER_DIE = 6  # player adds 1d6 to every hit
 BRACE_FACTOR = 0.5  # bracing halves the enemy's next hit
+BLOCK_COUNTER_FACTOR = 0.5  # a counter from behind a block lands at half damage
 CHECK_DIE = 20  # success/fail checks (evasion, perception) roll a d20, TTRPG-style
 EVADE_TARGET = 10  # evading needs 1d20 >= this to dodge the hit completely (55%)
 INSPECT_TARGET = 10  # perception roll: 1d20 >= this reveals a weak point (55%)
@@ -188,11 +189,12 @@ class GameState:
         return self.is_boss and self.enemy_hp <= 0 and self.pending_salvage is None
 
     # --- Actions. Each returns a dict of FACTS for the narrator. ---------
-    def attack(self, slot: str = "best", counter: bool = False) -> dict:
+    def attack(self, slot: str = "best", counter: bool = False, factor: float = 1) -> dict:
         """Fire one weapon (or the fists), let the enemy answer, return the facts.
 
         counter=True is the follow-up in a combo: the turn already passed (and the
         enemy already struck) during the setup move, so time doesn't move again.
+        factor scales the hit (a counter from behind a block is a quick jab).
         """
         self._require_combat()
         if slot == "best":
@@ -209,6 +211,8 @@ class GameState:
         # Weak point: 1.5x the whole hit, rounded half up (11 -> 17, not 16).
         dealt = int(normal * WEAK_POINT_MULTIPLIER + 0.5) if self.weak_point else normal
         bonus = dealt - normal  # the extra damage the weak point added
+        if factor != 1:
+            dealt = max(1, round(dealt * factor))
         self.weak_point = False
         self.enemy_hp = max(0, self.enemy_hp - dealt)
         facts = {
@@ -222,6 +226,8 @@ class GameState:
         }
         if counter:
             facts["counter"] = True
+        if factor != 1:
+            facts["damage_factor"] = factor
         else:
             self._tick_cooldowns()
         if slot != FISTS:
@@ -234,15 +240,17 @@ class GameState:
         return facts
 
     def reaction_combo(self, setup: str, slot: str = "best") -> dict:
-        """Evade or inspect, then counter-attack at once, but only if that roll succeeds.
+        """Evade, inspect or brace, then counter-attack at once.
 
-        This is the only combat combo: a successful dodge opens the enemy up, and a
-        spotted weak point can be hit straight away. A failed roll loses the attack.
+        A successful dodge opens the enemy up, and a spotted weak point can be hit
+        straight away; a failed roll loses the attack. Bracing has no roll, so its
+        counter always happens but only at half damage (you take half, deal half).
         """
-        if setup not in ("evade", "inspect"):
-            raise ValueError("Only evading or inspecting can set up a counter-attack.")
-        first = self.evade() if setup == "evade" else self.inspect()
-        worked = first.get("dodged") or first.get("weak_point_found")
+        if setup not in ("evade", "inspect", "brace"):
+            raise ValueError("Only evading, inspecting or bracing can set up a counter-attack.")
+        first = {"evade": self.evade, "inspect": self.inspect, "brace": self.brace}[setup]()
+        worked = setup == "brace" or first.get("dodged") or first.get("weak_point_found")
+        factor = BLOCK_COUNTER_FACTOR if setup == "brace" else 1
         if self.is_dead:
             second = {"action": "counter_missed", "reason": "Your golem has fallen."}
         elif not worked:
@@ -250,7 +258,7 @@ class GameState:
             second = {"action": "counter_missed", "reason": f"The {what}, so there was no opening."}
         else:
             try:
-                second = self.attack(slot, counter=True)
+                second = self.attack(slot, counter=True, factor=factor)
             except ValueError as exc:  # e.g. that weapon is still recharging
                 second = {"action": "counter_missed", "reason": str(exc)}
         return {"action": "combo", "steps": [first, second]}

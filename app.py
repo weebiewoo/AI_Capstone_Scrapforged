@@ -130,7 +130,7 @@ def run_turn(game: GameState, moves: list[dict], text: str) -> dict:
         return safe_move(game, first, text)
     second = moves[1]
     # Combat combo: evade or inspect, then a counter-attack if the roll succeeds.
-    if first["action"] in ("evade", "inspect") and second["action"] == "attack" and game.in_combat:
+    if first["action"] in ("evade", "inspect", "brace") and second["action"] == "attack" and game.in_combat:
         slot = second.get("slot", "any")
         slot = game.find_slot(text) if slot == "any" else slot
         return game.reaction_combo(first["action"], "best" if slot == "any" else slot)
@@ -141,7 +141,7 @@ def run_turn(game: GameState, moves: list[dict], text: str) -> dict:
     facts = safe_move(game, first, text)
     facts["skipped_move"] = {
         "move": second["action"],
-        "reason": "One action per turn. Only evade or inspect can set up a counter-attack.",
+        "reason": "One action per turn. Only evade, inspect or brace can set up a counter-attack.",
     }
     return facts
 
@@ -355,6 +355,10 @@ elif show_quick:
             if st.button("💨⚔️ Dodge & counter",
                          help=f"Evasion roll: on {EVADE_TARGET}+, dodge AND strike back with your best ready weapon. On a miss, no counter."):
                 act("I dodge and counter!", game.reaction_combo, "evade")
+                st.rerun()
+            if st.button("🛡️⚔️ Block & counter",
+                         help="No roll: take half damage, then strike back at half damage with your best ready weapon."):
+                act("I block and counter!", game.reaction_combo, "brace")
                 st.rerun()
     elif game.pending_salvage:
         weapon = game.pending_salvage
