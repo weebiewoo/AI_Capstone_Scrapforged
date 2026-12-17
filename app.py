@@ -281,10 +281,64 @@ elif not isinstance(st.session_state.game, GameState):
     st.session_state.note = "The game's rules were updated, so a new run has started."
 game: GameState = st.session_state.game
 
+HOW_TO_PLAY = f"""
+**Type what you want to do** in the box at the bottom, in your own words:
+"fire the bolt-thrower at its legs", "I duck behind the wall", "scrap it and march on".
+The quick-action buttons under the story do the common moves in one click.
+Feeling creative? Try something bold. The world may reward a clever idea.
+
+**Dice.** Attacks add a d6 to your weapon's damage. Risky moves (dodging,
+inspecting, backing off, stunts) roll a d20 and need **{EVADE_TARGET}+**. Fail one and your
+next check has **advantage**: roll two d20s, keep the higher.
+
+**Weapons.** Each arm and shoulder slot holds its own weapon with its own
+damage and **cooldown** (turns before it can fire again). Your stone fists are
+always ready. Beaten enemies drop their weapon: **equip** it on a free slot, or
+**scrap** it for EXP. Every {EXP_PER_LEVEL} EXP is a level, worth extra damage.
+
+**Range.** Fights usually start **Far**: only ranged weapons reach, and the enemy
+must close in before it can hit you. Melee needs **Near**. **Back off** to get
+distance again. Beware ambushes: some enemies strike first.
+
+**Read the enemy.** Up close, the enemy panel shows its **next move**.
+Answer it well (dodge a sweep, brace a grab) for a bonus.
+
+**Inspect** to find a weak point ({WEAK_POINT_MULTIPLIER}x damage on your next hit). Your first
+inspect each fight is free. **Brace** halves the next hit.
+
+Defeat all four guardians to win. If your golem falls, the run is over.
+"""
+
+
+@st.dialog("How to play", width="medium")
+def how_to_play() -> None:
+    """Pop-up with the rules, opened from the header button."""
+    st.markdown(HOW_TO_PLAY)
+
+
+# --- Intro card: shown once, before the first run starts -------------------
+if not st.session_state.get("started"):
+    st.title("Scrapforged")
+    st.markdown(
+        "*The faction rules the realm with iron golems. You pilot a patched-together "
+        "one, built from scrap and old runes.*\n\n"
+        "*March through four strongholds, tear the weapons off every guardian you "
+        "beat, and break whatever waits on the Sunken Throne.*"
+    )
+    with st.container(horizontal=True):
+        if st.button("Begin", type="primary"):
+            st.session_state.started = True
+            st.rerun()
+        if st.button("📖 How to play", key="intro_help"):
+            how_to_play()
+    st.stop()  # nothing else is drawn until the player begins
+
 # --- Header with panel toggles --------------------------------------------
 title_col, toggle_col = st.columns([3, 2], vertical_alignment="bottom")
 title_col.title("Scrapforged")
 with toggle_col, st.container(horizontal=True, horizontal_alignment="right"):
+    if st.button("📖 How to play", key="header_help"):
+        how_to_play()
     show_quick = st.toggle("Quick actions", value=True, key="show_quick")
     if not st.session_state.get("player_open", True) and st.button("Restart run", key="restart_header"):
         new_game()
