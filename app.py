@@ -132,6 +132,9 @@ def run_turn(game: GameState, moves: list[dict], text: str) -> dict:
     if len(moves) == 1:
         return safe_move(game, first, text)
     second = moves[1]
+    # The first inspect of a fight is free, so any move can follow it this turn.
+    if first["action"] == "inspect" and game.free_inspect and game.in_combat:
+        return {"action": "combo", "steps": [safe_move(game, first, text), safe_move(game, second, text)]}
     # Combat combo: evade or inspect, then a counter-attack if the roll succeeds.
     if first["action"] in ("evade", "inspect", "brace") and second["action"] == "attack" and game.in_combat:
         slot = second.get("slot", "any")
@@ -287,6 +290,9 @@ with st.container(key="player_panel"):
     exp_into_level = game.exp % EXP_PER_LEVEL
     st.progress(exp_into_level / EXP_PER_LEVEL,
                 text=f"Level {game.level}  ·  EXP {exp_into_level} / {EXP_PER_LEVEL}")
+    if game.in_combat:
+        st.caption("🔍 Free inspect: **ready** (once per fight)" if game.free_inspect
+                   else "🔍 ~~Free inspect~~ used this fight")
     if game.weak_point:
         st.caption(f"Weak point spotted: {WEAK_POINT_MULTIPLIER}x damage on your next attack")
     if game.level_bonus:
@@ -388,7 +394,9 @@ elif show_quick:
                 weapon = game.weapon_in(slot)
                 if st.button(f"⚔️ {weapon.name}", key=f"atk_{slot}", help=f"{weapon.damage} damage + 1d{PLAYER_DIE}"):
                     queue_turn(f"I attack with my {weapon.name}!", lambda s=slot: act(None, game.attack, s))
-            if st.button("🔍 Inspect", help=f"Perception roll: on {INSPECT_TARGET}+, {WEAK_POINT_MULTIPLIER}x damage on the next attack"):
+            free = " Free action: your first inspect each fight doesn't use your turn." if game.free_inspect else ""
+            if st.button("🔍 Inspect (free)" if game.free_inspect else "🔍 Inspect",
+                         help=f"Perception roll: on {INSPECT_TARGET}+, {WEAK_POINT_MULTIPLIER}x damage on the next attack.{free}"):
                 queue_turn("I look for a weak point.", lambda: act(None, game.inspect))
             if st.button("🛡️ Brace", help="Take half damage this turn"):
                 queue_turn("I brace myself.", lambda: act(None, game.brace))

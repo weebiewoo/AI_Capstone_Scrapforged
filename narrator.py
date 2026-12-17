@@ -57,7 +57,8 @@ Rules you must follow:
 6. "brace" means the player raised their guard (the hit is halved); "evade"
    means they dived for cover and rolled to dodge ("dodged" says if it worked).
    Use the player's words for where they take cover, but keep the outcome.
-   "inspect" is a perception roll: describe whether they spot a weak point.
+   "inspect" is a perception roll: describe whether they spot a weak point. If
+   it has "free_action": true it was a quick glance and the enemy did NOT attack.
 7. "improvise" is a creative stunt checked with a d20 against "needed". Describe
    the attempt in the player's words. If "success" is true, show exactly the
    "effect_description" happening; if false, the stunt fails. "enemy_missed_because"

@@ -29,7 +29,7 @@ Each turn in a fight, the player picks one action. The enemy then hits back for 
 | Action | Effect | Dice |
 | --- | --- | --- |
 | Attack | Fire one weapon: its damage + level bonus + 1d6 | Damage roll (d6) |
-| Inspect | Look for a weak point. On 10+ on a d20, the next attack does 1.5x damage | Perception roll (d20) |
+| Inspect | Look for a weak point. On 10+ on a d20, the next attack does 1.5x damage. The first inspect of each fight is a free action: it doesn't use your turn, so the enemy doesn't attack | Perception roll (d20) |
 | Brace | Take half damage this turn | none |
 | Evade | Dive for cover. On 10+ on a d20, the enemy's hit misses completely | Evasion roll (d20) |
 | Dodge & counter (hidden) | Evade, and only if the dodge works, strike back at once with a weapon | Evasion roll (d20), then damage roll (d6) |

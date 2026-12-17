@@ -126,6 +126,7 @@ class GameState:
     # Turns left before each slot can fire again (0 = ready).
     cooldowns: dict[str, int] = field(default_factory=lambda: {slot: 0 for slot in SLOTS})
     weak_point: bool = False  # set by a successful inspect, used by the next attack
+    free_inspect: bool = True  # the first inspect each fight is a free action
     # Status effects on the enemy from improvised actions: name -> attacks left.
     enemy_effects: dict[str, int] = field(default_factory=dict)
 
@@ -248,6 +249,15 @@ class GameState:
         """
         if setup not in ("evade", "inspect", "brace"):
             raise ValueError("Only evading, inspecting or bracing can set up a counter-attack.")
+        if setup == "inspect" and self.free_inspect:
+            # A free inspect doesn't use the turn, so the attack is a normal one
+            # (the enemy answers it), whatever the perception roll showed.
+            first = self.inspect()
+            try:
+                second = self.attack(slot)
+            except ValueError as exc:
+                second = {"action": "blocked", "reason": str(exc)}
+            return {"action": "combo", "steps": [first, second]}
         first = {"evade": self.evade, "inspect": self.inspect, "brace": self.brace}[setup]()
         worked = setup == "brace" or first.get("dodged") or first.get("weak_point_found")
         factor = BLOCK_COUNTER_FACTOR if setup == "brace" else 1
@@ -283,16 +293,26 @@ class GameState:
         return facts
 
     def inspect(self) -> dict:
-        """Perception roll (1d20): on INSPECT_TARGET or more, the next attack hits a weak point."""
+        """Perception roll (1d20): on INSPECT_TARGET or more, the next attack hits a weak point.
+
+        The first inspect of each fight is a free action (a quick size-up): it
+        doesn't use the turn, so the enemy doesn't attack and cooldowns don't tick.
+        """
         self._require_combat()
-        self._tick_cooldowns()
+        free = self.free_inspect
+        self.free_inspect = False
+        if not free:
+            self._tick_cooldowns()
         roll = random.randint(1, CHECK_DIE)
         found = roll >= INSPECT_TARGET
         self.weak_point = self.weak_point or found
         facts = {"action": "inspect", "enemy": self.enemy.name, "perception_roll": roll,
                  "needed": INSPECT_TARGET, "weak_point_found": found,
                  "next_attack_multiplier": WEAK_POINT_MULTIPLIER if found else 1}
-        facts.update(self._enemy_hits())
+        if free:
+            facts["free_action"] = True  # no enemy attack: the turn isn't over
+        else:
+            facts.update(self._enemy_hits())
         return facts
 
     def improvise(self, effect: str, difficulty: str = "normal") -> dict:
@@ -419,6 +439,7 @@ class GameState:
         self.cooldowns = {slot: 0 for slot in SLOTS}  # everything recharges on the road
         self.weak_point = False
         self.enemy_effects = {}
+        self.free_inspect = True  # a new enemy to size up
         hp_before = self.hp
         self.hp = min(MAX_HP, self.hp + REPAIR_ON_ADVANCE)
         return {
