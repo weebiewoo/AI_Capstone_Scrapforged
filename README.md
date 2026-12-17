@@ -28,11 +28,11 @@ Each turn in a fight, the player picks one action. The enemy then hits back for 
 
 | Action | Effect | Dice |
 | --- | --- | --- |
-| Attack | Fire one weapon: its damage + level bonus + 1d6 | Damage roll |
-| Inspect | Look for a weak point. On 4+, the next attack gets +8 damage | Perception roll |
+| Attack | Fire one weapon: its damage + level bonus + 1d6 | Damage roll (d6) |
+| Inspect | Look for a weak point. On 10+ on a d20, the next attack gets +8 damage | Perception roll (d20) |
 | Brace | Take half damage this turn | none |
-| Evade | Dive for cover. On 4+, the enemy's hit misses completely | Evasion roll |
-| Dodge & counter | Evade, and only if the dodge works, strike back at once with a weapon | Evasion roll, then damage roll |
+| Evade | Dive for cover. On 10+ on a d20, the enemy's hit misses completely | Evasion roll (d20) |
+| Dodge & counter | Evade, and only if the dodge works, strike back at once with a weapon | Evasion roll (d20), then damage roll (d6) |
 
 **Combo turns.** One message can hold up to two moves, with TTRPG-style rules:
 - **Evade or Inspect, then attack** ("I dodge and counter!", "find a weak spot and strike"). The second move only happens if the first roll succeeds: a successful dodge or a spotted weak point opens the enemy up for an immediate attack. A failed roll loses the attack.

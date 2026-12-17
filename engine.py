@@ -25,8 +25,9 @@ EXP_PER_LEVEL = 50
 DAMAGE_PER_LEVEL = 5
 PLAYER_DIE = 6  # player adds 1d6 to every hit
 BRACE_FACTOR = 0.5  # bracing halves the enemy's next hit
-EVADE_TARGET = 4  # evading needs 1d6 >= this to dodge the hit completely
-INSPECT_TARGET = 4  # perception roll: 1d6 >= this reveals a weak point
+CHECK_DIE = 20  # success/fail checks (evasion, perception) roll a d20, TTRPG-style
+EVADE_TARGET = 10  # evading needs 1d20 >= this to dodge the hit completely (55%)
+INSPECT_TARGET = 10  # perception roll: 1d20 >= this reveals a weak point (55%)
 WEAK_POINT_BONUS = 8  # extra damage on the next attack after a weak point is found
 REPAIR_ON_ADVANCE = 22  # field repairs between locations (capped at MAX_HP)
 
@@ -253,10 +254,10 @@ class GameState:
         return facts
 
     def evade(self) -> dict:
-        """Dive for cover: roll 1d6, and on EVADE_TARGET or more dodge the hit."""
+        """Dive for cover: roll 1d20, and on EVADE_TARGET or more dodge the hit."""
         self._require_combat()
         self._tick_cooldowns()
-        roll = random.randint(1, PLAYER_DIE)
+        roll = random.randint(1, CHECK_DIE)
         dodged = roll >= EVADE_TARGET
         facts = {"action": "evade", "enemy": self.enemy.name, "evade_roll": roll,
                  "needed": EVADE_TARGET, "dodged": dodged}
@@ -264,10 +265,10 @@ class GameState:
         return facts
 
     def inspect(self) -> dict:
-        """Perception roll: on INSPECT_TARGET or more, the next attack hits a weak point."""
+        """Perception roll (1d20): on INSPECT_TARGET or more, the next attack hits a weak point."""
         self._require_combat()
         self._tick_cooldowns()
-        roll = random.randint(1, PLAYER_DIE)
+        roll = random.randint(1, CHECK_DIE)
         found = roll >= INSPECT_TARGET
         self.weak_point = self.weak_point or found
         facts = {"action": "inspect", "enemy": self.enemy.name, "perception_roll": roll,

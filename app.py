@@ -12,7 +12,7 @@ import streamlit as st
 
 import dice
 import narrator
-from engine import (ENEMY_HIT_MAX, ENEMY_HIT_MIN, EVADE_TARGET, EXP_PER_LEVEL, INSPECT_TARGET, FISTS, MAX_HP, SLOTS,
+from engine import (PLAYER_DIE, ENEMY_HIT_MAX, ENEMY_HIT_MIN, EVADE_TARGET, EXP_PER_LEVEL, INSPECT_TARGET, FISTS, MAX_HP, SLOTS,
                     WEAK_POINT_BONUS, GameState)
 
 st.set_page_config(page_title="Scrapforged", page_icon="⚙️", layout="wide")
@@ -334,7 +334,7 @@ elif show_quick:
         with st.container(horizontal=True):
             for slot in game.ready_attacks():
                 weapon = game.weapon_in(slot)
-                if st.button(f"⚔️ {weapon.name}", key=f"atk_{slot}", help=f"{weapon.damage} damage + 1d6"):
+                if st.button(f"⚔️ {weapon.name}", key=f"atk_{slot}", help=f"{weapon.damage} damage + 1d{PLAYER_DIE}"):
                     act(f"I attack with my {weapon.name}!", game.attack, slot)
                     st.rerun()
             if st.button("🔍 Inspect", help=f"Perception roll: on {INSPECT_TARGET}+, +{WEAK_POINT_BONUS} damage next attack"):
