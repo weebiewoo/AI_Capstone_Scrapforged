@@ -19,7 +19,8 @@ from dotenv import load_dotenv
 load_dotenv()  # copies GEMINI_API_KEY from .env into the environment
 
 # Pin a stable model; override with GEMINI_MODEL in .env if needed.
-MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.7-flash")
+MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
+TIMEOUT_MS = 20_000  # give up after 20 s and use the plain-text fallback
 
 SYSTEM_PROMPT = """You are the narrator of Scrapforged, a text adventure set in a
 high-medieval fantasy realm. The player is a pilot of a non-human race who fights
@@ -53,7 +54,16 @@ def _get_client():
 
         if not (os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")):
             raise NarratorError("No GEMINI_API_KEY found. Add it to your .env file.")
-        _client = genai.Client()  # reads the key from the environment itself
+        from google.genai import types
+
+        # Reads the key from the environment itself. One quick retry at most,
+        # so a hang or outage fails fast instead of freezing the game.
+        _client = genai.Client(
+            http_options=types.HttpOptions(
+                timeout=TIMEOUT_MS,
+                retry_options=types.HttpRetryOptions(attempts=2),
+            )
+        )
     return _client
 
 
