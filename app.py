@@ -300,7 +300,8 @@ def how_to_play() -> None:
         sample_card("🗿 *fire the bolt-thrower at its legs*  \n🗿 *I duck behind the burned wall*  \n"
                     "🗿 *scrap it and march on*")
         hp_bar("Your HP", 72, MAX_HP, "#43a047")
-        st.caption("💡 Feeling creative? Try something bold. The world may reward a clever idea.")
+        st.info("💡 **We encourage you to be creative in how you fight.** Use the terrain, "
+                "trick the enemy, try something bold. The world may reward a clever idea.")
     with dice_tab:
         st.markdown(f"- **Attacks:** weapon damage **+ 1d{PLAYER_DIE}**\n"
                     f"- **Risky moves** (dodge, inspect, back off, stunts): **d20, need {EVADE_TARGET}+**")
@@ -318,6 +319,7 @@ def how_to_play() -> None:
         st.markdown("- **Read the next move** and answer it well for a bonus "
                     "(dodge a sweep, brace a grab).\n"
                     "- 🛡️ **Brace** halves the next hit. 💨 **Evade** dodges it on a good roll.")
+        st.caption("💡 Plain attacks work, but creative ideas often work better.")
     with gear:
         st.markdown("- Each **slot** holds its own weapon with its own **cooldown**.\n"
                     "- ✊ Your **fists** are always ready.")
