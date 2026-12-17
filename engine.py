@@ -33,16 +33,19 @@ SLOTS = ("left_arm", "right_arm", "left_shoulder", "right_shoulder")
 
 @dataclass
 class Weapon:
+    """A salvageable weapon that bolts onto an arm or shoulder slot."""
     name: str
     damage: int
     kind: str  # "arm" or "shoulder"
 
     def fits(self, slot: str) -> bool:
+        """Return True if this weapon can mount on the given slot."""
         return slot.endswith(self.kind)
 
 
 @dataclass
 class Enemy:
+    """A hostile golem guarding a location."""
     name: str
     hp: int
     weapon: Weapon  # dropped as salvage when the enemy is destroyed
@@ -50,6 +53,7 @@ class Enemy:
 
 @dataclass
 class Location:
+    """One stop on the linear run, with its guardian enemy."""
     name: str
     description: str
     enemy: Enemy
@@ -83,6 +87,7 @@ def build_world() -> list[Location]:
 
 @dataclass
 class GameState:
+    """The single source of truth for one run: every number lives here."""
     hp: int = MAX_HP
     exp: int = 0
     loadout: dict[str, Weapon | None] = field(
@@ -94,45 +99,55 @@ class GameState:
     pending_salvage: Weapon | None = None  # set after a kill, until resolved
 
     def __post_init__(self) -> None:
+        """Set the first enemy's HP once the world is built."""
         # Runs after the generated constructor, like extra ctor body code.
         self.enemy_hp = self.location.enemy.hp
 
     # --- Derived values (like const getter methods) ----------------------
     @property
     def level(self) -> int:
+        """Current level, derived from total EXP."""
         return 1 + self.exp // EXP_PER_LEVEL
 
     @property
     def location(self) -> Location:
+        """The location the player is at now."""
         return self.world[self.location_index]
 
     @property
     def enemy(self) -> Enemy:
+        """The enemy guarding the current location."""
         return self.location.enemy
 
     @property
     def damage(self) -> int:
+        """Damage per hit before the dice roll: fists + weapons + level bonus."""
         weapons = sum(w.damage for w in self.loadout.values() if w)
         return BASE_DAMAGE + weapons + (self.level - 1) * DAMAGE_PER_LEVEL
 
     @property
     def is_dead(self) -> bool:
+        """True once the golem's HP reaches zero."""
         return self.hp <= 0
 
     @property
     def is_boss(self) -> bool:
+        """True at the final location."""
         return self.location_index == len(self.world) - 1
 
     @property
     def in_combat(self) -> bool:
+        """True while the current enemy is alive and so is the player."""
         return self.enemy_hp > 0 and not self.is_dead
 
     @property
     def victory(self) -> bool:
+        """True once the boss is destroyed and its salvage handled."""
         return self.is_boss and self.enemy_hp <= 0 and self.pending_salvage is None
 
     # --- Actions. Each returns a dict of FACTS for the narrator. ---------
     def attack(self) -> dict:
+        """Trade one round of blows with the enemy and return the facts."""
         if not self.in_combat:
             raise ValueError("There is no enemy to attack.")
 
@@ -165,6 +180,7 @@ class GameState:
         return facts
 
     def equip_salvage(self, slot: str) -> dict:
+        """Mount the pending salvage on a slot and return the facts."""
         weapon = self._require_salvage()
         if slot not in SLOTS:
             raise ValueError(f"Unknown slot: {slot}")
@@ -181,6 +197,7 @@ class GameState:
         }
 
     def scrap_salvage(self) -> dict:
+        """Break the pending salvage down for EXP and return the facts."""
         weapon = self._require_salvage()
         level_before = self.level
         self.exp += EXP_PER_SCRAP
@@ -193,6 +210,7 @@ class GameState:
         }
 
     def advance(self) -> dict:
+        """Move to the next location, repair a little and return the facts."""
         if self.in_combat or self.pending_salvage:
             raise ValueError("Finish the fight and the salvage first.")
         if self.is_boss:
@@ -211,6 +229,7 @@ class GameState:
         }
 
     def _require_salvage(self) -> Weapon:
+        """Return the pending salvage, or raise if there is none."""
         if self.pending_salvage is None:
             raise ValueError("There is no salvage to deal with.")
         return self.pending_salvage

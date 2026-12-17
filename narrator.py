@@ -48,6 +48,7 @@ _client = None  # created lazily, so the app can start without a key
 
 
 def _get_client():
+    """Create the Gemini client once, raising NarratorError if no key is set."""
     global _client
     if _client is None:
         from google import genai

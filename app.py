@@ -28,6 +28,7 @@ def tell(player_line: str | None, facts: dict) -> None:
 
 
 def new_game() -> None:
+    """Start a fresh run and narrate the opening scene."""
     game = GameState()
     st.session_state.game = game
     st.session_state.story = []
