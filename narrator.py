@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 
 from dotenv import load_dotenv
 
@@ -182,24 +183,36 @@ def interpret(player_text: str, situation: str) -> dict:
     return move
 
 
-def match_keywords(player_text: str) -> dict | None:
-    """Free, instant keyword matcher; returns None when no move word is found."""
-    text = player_text.lower()
-    # Order matters: "dodge its attack" is an evade, not an attack.
-    keywords = [
-        ("equip", ("equip", "mount", "attach", "keep it", "install")),
-        ("scrap", ("scrap", "melt", "dismantle", "discard", "break down")),
-        ("advance", ("advance", "march", "onward", "move on", "next", "leave", "travel", "go ")),
-        ("inspect", ("inspect", "examine", "scan", "study", "look for", "search for", "weak")),
-        ("evade", ("evade", "dodge", "cover", "duck", "hide", "roll away", "sidestep")),
-        ("brace", ("brace", "block", "defend", "guard", "shield", "hold my ground")),
-        ("attack", ("attack", "hit", "strike", "punch", "smash", "fight", "shoot",
-                    "kill", "slash", "stab", "crush", "charge", "swing", "fire")),
-    ]
-    for action, words in keywords:
-        if any(word in text for word in words):
-            return {"action": action, "slot": "any"}  # the app works out the slot
-    return None
+MOVE_WORDS = {
+    "equip": ("equip", "mount", "attach", "install"),
+    "scrap": ("scrap", "melt", "dismantle", "discard"),
+    "advance": ("advance", "march", "onward", "next", "leave", "travel", "go"),
+    "inspect": ("inspect", "examine", "scan", "study", "search"),
+    "evade": ("evade", "dodge", "cover", "duck", "hide", "sidestep"),
+    "brace": ("brace", "block", "defend", "guard", "shield"),
+    "attack": ("attack", "hit", "strike", "punch", "smash", "fight", "shoot",
+               "kill", "slash", "stab", "crush", "charge", "swing", "fire"),
+}
+SHORT_COMMAND_WORDS = 3  # only inputs this short skip Gemini
+
+
+def match_keywords(player_text: str, strict: bool = True) -> dict | None:
+    """Free, instant matcher for short commands like "dodge" or "scrap it".
+
+    strict=True (normal play): only inputs of up to SHORT_COMMAND_WORDS words
+    that name exactly ONE kind of move. Anything longer or mixed ("attack the
+    guard", "write me a cover letter") returns None and goes to Gemini.
+    strict=False (Gemini is down): the first move word in the sentence, best effort.
+    """
+    words = re.findall(r"[a-z']+", player_text.lower())
+    if strict and len(words) > SHORT_COMMAND_WORDS:
+        return None
+    # Moves in the order their words appear: the first verb usually wins
+    # ("dodge its attack" is an evade, "attack the guard" is an attack).
+    found = [move for w in words for move, keys in MOVE_WORDS.items() if w in keys]
+    if not found or (strict and len(set(found)) > 1):
+        return None
+    return {"action": found[0], "slot": "any"}  # the app works out the slot
 
 
 def narrate(facts: dict, recent_story: list[str] | None = None) -> str:

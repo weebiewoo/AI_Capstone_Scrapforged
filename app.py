@@ -81,15 +81,17 @@ def handle_typed(text: str) -> None:
     text = narrator.clean_input(text)
     if not text:
         return
-    # Cheap first: plain keywords ("attack", "scrap", "march"...) need no AI.
-    # Only unclear text costs an extra Gemini call, to save free-tier quota.
+    # Cheap first: short plain commands ("dodge", "scrap it") need no AI.
+    # Anything longer or mixed costs one extra Gemini call to understand.
     move = narrator.match_keywords(text)
     if move is None:
         try:
             move = narrator.interpret(text, game.situation())
         except narrator.NarratorError as exc:
+            # Gemini is down or rate-limited: fall back to best-effort keywords,
+            # so typed moves still work. Only truly unclear text becomes flavour.
             st.session_state.warning = str(exc)
-            move = {"action": "free_action"}
+            move = narrator.match_keywords(text, strict=False) or {"action": "free_action"}
 
     action = move["action"]
     slot = move.get("slot", "any")
