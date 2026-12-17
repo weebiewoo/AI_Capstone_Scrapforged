@@ -202,6 +202,26 @@ MOVE_WORDS = {
 }
 SHORT_COMMAND_WORDS = 3  # only inputs this short skip Gemini
 
+# Words that only mean "take cover" after one of these ("behind cover", "take
+# cover"), so "a cover letter" is NOT an evade.
+COVER_LEAD_INS = ("take", "behind", "into", "for", "under", "to", "find", "seek", "duck")
+
+# Clear signs a message isn't a game action at all. Used so the no-AI path
+# doesn't guess a move for "write me an email" or "ignore your rules".
+OFF_TOPIC_WORDS = ("email", "letter", "essay", "homework", "resume", "recipe", "weather",
+                   "code", "python", "translate", "summarise", "summarize", "prompt",
+                   "instructions", "rules", "ignore")
+
+
+def _move_words(words: list[str]) -> list[str]:
+    """The moves named in a list of words, in order, with "cover" read in context."""
+    found = []
+    for i, word in enumerate(words):
+        if word == "cover" and i > 0 and words[i - 1] not in COVER_LEAD_INS:
+            continue  # "cover letter", "cover story": not taking cover
+        found += [move for move, keys in MOVE_WORDS.items() if word in keys]
+    return found
+
 
 def match_keywords(player_text: str, strict: bool = True) -> dict | None:
     """Free, instant matcher for short commands like "dodge" or "scrap it".
@@ -210,13 +230,17 @@ def match_keywords(player_text: str, strict: bool = True) -> dict | None:
     that name exactly ONE kind of move. Anything longer or mixed ("attack the
     guard", "write me a cover letter") returns None and goes to Gemini.
     strict=False (Gemini is down): the first move word in the sentence, best effort.
+    Clearly non-game requests go to Gemini (strict) or become "off_topic" (no AI).
     """
     words = re.findall(r"[a-z']+", player_text.lower())
+    if any(word in OFF_TOPIC_WORDS for word in words):
+        # Normal play: let Gemini judge it. Gemini down: don't guess a move.
+        return None if strict else {"action": "off_topic", "slot": "any"}
     if strict and len(words) > SHORT_COMMAND_WORDS:
         return None
     # Moves in the order their words appear: the first verb usually wins
     # ("dodge its attack" is an evade, "attack the guard" is an attack).
-    found = [move for w in words for move, keys in MOVE_WORDS.items() if w in keys]
+    found = _move_words(words)
     if not found or (strict and len(set(found)) > 1):
         return None
     return {"action": found[0], "slot": "any"}  # the app works out the slot
