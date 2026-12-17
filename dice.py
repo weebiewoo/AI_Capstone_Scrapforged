@@ -20,21 +20,21 @@ def roll_from_facts(facts: dict) -> dict | None:
         base = facts["damage_dealt"] - roll - bonus
         detail = f"{base} + {roll}" + (f" + {bonus} weak point" if bonus else "")
         return {"label": "Damage roll", "value": roll,
-                "result": f"{detail} = {facts['damage_dealt']} damage", "good": roll >= 4}
+                "result": f"{detail} = {facts['damage_dealt']} damage", "colour": "#ff9800"}
     if action == "evade":
         return {"label": f"Evasion roll (need {facts['needed']}+)", "value": facts["evade_roll"],
                 "result": "Dodged!" if facts["dodged"] else f"Hit for {facts['damage_taken']}",
-                "good": facts["dodged"]}
+                "colour": "#4caf50" if facts["dodged"] else "#e53935"}
     if action == "inspect":
         return {"label": f"Perception roll (need {facts['needed']}+)", "value": facts["perception_roll"],
                 "result": "Weak point found!" if facts["weak_point_found"] else "No opening",
-                "good": facts["weak_point_found"]}
+                "colour": "#4caf50" if facts["weak_point_found"] else "#9e9e9e"}
     return None
 
 
 def show_dice(roll: dict, key: int) -> None:
     """Draw a die that tumbles for a moment, then lands on the engine's roll."""
-    colour = "#4caf50" if roll["good"] else "#e57373"
+    colour = roll["colour"]  # orange = damage dealt, red = damage taken, green = success
     html = f"""
     <div id="card-{key}" style="font-family: sans-serif; display: flex; align-items: center;
          gap: 16px; padding: 10px 14px; border-radius: 12px; background: #1f2430; color: #f2f2f2;">

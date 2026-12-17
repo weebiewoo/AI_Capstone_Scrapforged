@@ -6,6 +6,8 @@ bottom on every button click, like a game loop that redraws each frame.
 GameState and the story log live there.
 """
 
+import re
+
 import streamlit as st
 
 import dice
@@ -15,19 +17,36 @@ from engine import EXP_PER_LEVEL, FISTS, MAX_HP, SLOTS, WEAK_POINT_BONUS, GameSt
 st.set_page_config(page_title="Scrapforged", page_icon="⚙️", layout="wide")
 
 
+# Which fact numbers to colour in the story, and how (Streamlit colour names).
+NUMBER_COLOURS = {"damage_dealt": "orange", "damage_taken": "red", "hp_repaired": "green"}
+
+
+def number_marks(facts: dict) -> dict[str, str]:
+    """Map each damage or heal number in the facts to its highlight colour."""
+    return {str(facts[k]): colour for k, colour in NUMBER_COLOURS.items() if facts.get(k)}
+
+
+def highlight(text: str, marks: dict[str, str]) -> str:
+    """Colour the marked numbers in a narration line, e.g. 17 -> bold orange 17."""
+    if not marks:
+        return text
+    pattern = r"\b(" + "|".join(re.escape(n) for n in marks) + r")\b"
+    return re.sub(pattern, lambda m: f"**:{marks[m.group(1)]}[{m.group(1)}]**", text)
+
+
 def tell(player_line: str | None, facts: dict) -> None:
     """Record the player's action, then the narration of its facts."""
     story = st.session_state.story
     st.session_state.last_roll = dice.roll_from_facts(facts)  # None if no dice
     st.session_state.roll_id = st.session_state.get("roll_id", 0) + 1
     if player_line:
-        story.append(("user", player_line))
+        story.append(("user", player_line, {}))
     try:
-        text = narrator.narrate(facts, [t for _, t in story])
+        text = narrator.narrate(facts, [entry[1] for entry in story])
     except narrator.NarratorError as exc:
         st.session_state.warning = str(exc)
         text = narrator.fallback(facts)
-    story.append(("assistant", text))
+    story.append(("assistant", text, number_marks(facts)))
 
 
 def new_game() -> None:
@@ -100,14 +119,26 @@ def handle_typed(text: str) -> None:
         tell(text, {"action": "free_action", "player_said": text, "situation": game.situation()})
 
 
+def hp_bar(label: str, current: int, maximum: int, colour: str) -> None:
+    """Draw a coloured health bar (st.progress can't change colour)."""
+    pct = max(0, min(100, round(100 * current / maximum)))
+    st.markdown(
+        f"""<div style="font-size: 14px; margin-bottom: 4px;">{label} {current} / {maximum}</div>
+        <div style="background: rgba(128,128,128,0.25); border-radius: 6px; height: 14px; overflow: hidden;">
+          <div style="width: {pct}%; height: 100%; background: {colour}; transition: width 0.4s;"></div>
+        </div>""",
+        unsafe_allow_html=True,
+    )
+
+
 if "game" not in st.session_state:
     new_game()
 game: GameState = st.session_state.game
 
-# --- Sidebar: the numbers, straight from the engine ----------------------
+# --- Left sidebar: the player's golem (collapse it with its << button) ---
 with st.sidebar:
     st.header("Golem status")
-    st.progress(game.hp / MAX_HP, text=f"HP {game.hp} / {MAX_HP}")
+    hp_bar("HP", game.hp, MAX_HP, "#43a047")
     exp_into_level = game.exp % EXP_PER_LEVEL
     st.progress(exp_into_level / EXP_PER_LEVEL,
                 text=f"Level {game.level}  ·  EXP {exp_into_level} / {EXP_PER_LEVEL}")
@@ -132,25 +163,43 @@ with st.sidebar:
 
     st.subheader("Location")
     st.write(f"{game.location.name}  ({game.location_index + 1}/{len(game.world)})")
-    if game.in_combat:
-        st.write(f"Enemy: {game.enemy.name}, HP {game.enemy_hp} / {game.enemy.hp}")
 
     st.divider()
     if st.button("Restart run"):
         new_game()
         st.rerun()
 
-# --- Main area: the story ------------------------------------------------
-st.title("Scrapforged")
-for role, text in st.session_state.story:
-    with st.chat_message(role, avatar="🗿" if role == "user" else "📜"):
-        st.write(text)
+# --- Header with panel toggles --------------------------------------------
+title_col, toggle_col = st.columns([3, 2], vertical_alignment="bottom")
+title_col.title("Scrapforged")
+with toggle_col, st.container(horizontal=True, horizontal_alignment="right"):
+    show_enemy = st.toggle("Enemy panel", value=True, key="show_enemy")
+    show_quick = st.toggle("Quick actions", value=True, key="show_quick")
 
-if st.session_state.get("last_roll"):
-    dice.show_dice(st.session_state.last_roll, st.session_state.roll_id)
+# --- Main area: the story, with the enemy panel on the right --------------
+enemy_on_field = game.in_combat or game.pending_salvage is not None
+if show_enemy and enemy_on_field:
+    story_col, enemy_col = st.columns([3, 1], gap="large")
+else:
+    story_col, enemy_col = st.container(), None
 
-if st.session_state.warning:
-    st.warning(f"AI offline, using the simple fallback. ({st.session_state.warning})")
+with story_col:
+    for role, text, *extra in st.session_state.story:  # extra = number colours, if any
+        marks = extra[0] if extra else {}
+        with st.chat_message(role, avatar="🗿" if role == "user" else "📜"):
+            st.markdown(highlight(text, marks))
+    if st.session_state.get("last_roll"):
+        dice.show_dice(st.session_state.last_roll, st.session_state.roll_id)
+    if st.session_state.warning:
+        st.warning(f"AI offline, using the simple fallback. ({st.session_state.warning})")
+
+if enemy_col is not None:
+    with enemy_col:
+        st.subheader(game.enemy.name)
+        hp_bar("HP", game.enemy_hp, game.enemy.hp, "#e53935")
+        st.caption("Boss" if game.is_boss else game.location.name)
+        if game.enemy_hp == 0:
+            st.caption("Destroyed")
 
 # --- Input: type what you want to do (the main way to play) --------------
 game_over = game.is_dead or game.victory
@@ -175,37 +224,36 @@ elif game.victory:
     if st.button("Play again", type="primary"):
         new_game()
         st.rerun()
-else:
+elif show_quick:
     st.caption("Quick actions")
     if game.in_combat:
-        ready = game.ready_attacks()
-        cols = st.columns(len(ready) + 3)
-        for col, slot in zip(cols, ready):
-            weapon = game.weapon_in(slot)
-            if col.button(f"⚔️ {weapon.name}", key=f"atk_{slot}", help=f"{weapon.damage} damage + 1d6"):
-                act(f"I attack with my {weapon.name}!", game.attack, slot)
+        with st.container(horizontal=True):
+            for slot in game.ready_attacks():
+                weapon = game.weapon_in(slot)
+                if st.button(f"⚔️ {weapon.name}", key=f"atk_{slot}", help=f"{weapon.damage} damage + 1d6"):
+                    act(f"I attack with my {weapon.name}!", game.attack, slot)
+                    st.rerun()
+            if st.button("🔍 Inspect", help=f"Perception roll: on 4+, +{WEAK_POINT_BONUS} damage next attack"):
+                act("I look for a weak point.", game.inspect)
                 st.rerun()
-        if cols[-3].button("🔍 Inspect", help=f"Perception roll: on 4+, +{WEAK_POINT_BONUS} damage next attack"):
-            act("I look for a weak point.", game.inspect)
-            st.rerun()
-        if cols[-2].button("🛡️ Brace", help="Take half damage this turn"):
-            act("I brace myself.", game.brace)
-            st.rerun()
-        if cols[-1].button("💨 Evade", help="Evasion roll: on 4+, dodge the hit completely"):
-            act("I dive for cover.", game.evade)
-            st.rerun()
+            if st.button("🛡️ Brace", help="Take half damage this turn"):
+                act("I brace myself.", game.brace)
+                st.rerun()
+            if st.button("💨 Evade", help="Evasion roll: on 4+, dodge the hit completely"):
+                act("I dive for cover.", game.evade)
+                st.rerun()
     elif game.pending_salvage:
         weapon = game.pending_salvage
         st.info(f"Salvage: **{weapon.name}** ({weapon.damage} damage, cooldown {weapon.cooldown}, {weapon.kind} slot)")
         slots = [s for s in SLOTS if weapon.fits(s)]
         slot = st.selectbox("Mount it on", slots, format_func=lambda s: s.replace("_", " ").title())
-        col1, col2 = st.columns(2)
-        if col1.button("Equip"):
-            act(f"I mount the {weapon.name}.", game.equip_salvage, slot)
-            st.rerun()
-        if col2.button("Scrap for EXP"):
-            act(f"I scrap the {weapon.name}.", game.scrap_salvage)
-            st.rerun()
+        with st.container(horizontal=True):
+            if st.button("Equip"):
+                act(f"I mount the {weapon.name}.", game.equip_salvage, slot)
+                st.rerun()
+            if st.button("Scrap for EXP"):
+                act(f"I scrap the {weapon.name}.", game.scrap_salvage)
+                st.rerun()
     else:
         if st.button("March to the next location"):
             act("Onward.", game.advance)
