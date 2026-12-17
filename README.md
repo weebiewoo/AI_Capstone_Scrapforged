@@ -19,7 +19,31 @@ When an LLM runs a text adventure on its own, it forgets HP, invents loot and le
 | --- | --- |
 | `engine.py` | Game rules and state: HP, EXP, levels, loadout, dice, locations |
 | `narrator.py` | `SYSTEM_PROMPT` and `INTERPRETER_PROMPT` constants, Gemini calls, error handling and no-AI fallbacks |
-| `app.py` | Streamlit UI: story chat with a text box for typed actions, plus a sidebar with HP, EXP, loadout and location |
+| `app.py` | Streamlit UI: story chat with a text box for typed actions, plus a sidebar with HP, EXP, loadout, cooldowns and location |
+| `dice.py` | TTRPG-style dice animation that shows each roll the engine made |
+
+### How combat works
+
+Each turn in a fight, the player picks one action. The enemy then hits back for 10 to 20 damage.
+
+| Action | Effect | Dice |
+| --- | --- | --- |
+| Attack | Fire one weapon: its damage + level bonus + 1d6 | Damage roll |
+| Inspect | Look for a weak point. On 4+, the next attack gets +8 damage | Perception roll |
+| Brace | Take half damage this turn | none |
+| Evade | Dive for cover. On 4+, the enemy's hit misses completely | Evasion roll |
+
+Each loadout slot holds its own weapon with its own damage and cooldown. A weapon with cooldown 2 can't fire again for the next 2 turns, so the player rotates between weapons. The stone fists are always ready.
+
+| Weapon | Slot | Damage | Cooldown |
+| --- | --- | --- | --- |
+| Stone Fists | always available | 8 | 0 |
+| Rusted Halberd Arm | arm | 14 | 1 |
+| Flail of Penance | arm | 18 | 1 |
+| Bolt-Thrower Mount | shoulder | 22 | 2 |
+| Corrupted Crown-Cannon | shoulder | 32 | 3 |
+
+Defeated enemies drop their weapon as salvage: equip it, or scrap it for +10 EXP. Every 50 EXP is a level, worth +5 damage on every attack. The golem repairs 22 HP between locations.
 
 ## 4. Setup Instructions
 
@@ -58,8 +82,8 @@ Optional: `python engine.py` plays a full run in the terminal without the AI, wh
 
 The player types what they want to do in the text box (or uses the quick-action buttons). Each turn works like this:
 
-1. **Understand the input.** Plain move words ("attack", "scrap", "march on") are matched by keywords in code, with no AI call. Anything less clear goes to Gemini with `INTERPRETER_PROMPT`, which maps it to one move: attack, equip, scrap, advance, a harmless "free action" or "off-topic".
-2. **Resolve it in code.** The engine checks whether the move is legal right now and rolls the dice. Gemini never changes HP, EXP or loot.
+1. **Understand the input.** Plain move words ("attack", "take cover", "scrap", "march on") are matched by keywords in code, with no AI call. Anything less clear goes to Gemini with `INTERPRETER_PROMPT`, which maps it to one move: attack (with a chosen weapon), inspect, brace, evade, equip, scrap, advance, a harmless "free action" or "off-topic".
+2. **Resolve it in code.** The engine checks whether the move is legal right now (for example, whether that weapon has recharged) and rolls the dice, which the UI shows with a short dice animation. Gemini never changes HP, EXP or loot.
 3. **Narrate it.** Gemini turns the engine's facts, plus the player's own words, into 2 to 4 sentences using `SYSTEM_PROMPT`.
 
 **Example 1: a creative attack.** The player types `I charge and smash its knee joint`. The engine rolls the attack and sends these facts:
@@ -79,7 +103,7 @@ The player types what they want to do in the text box (or uses the quick-action 
 
 > The ancient runes etched along your golem's stone-and-iron knuckles pulse in quiet confusion, untouched by such strange, foreign sorcery. The iron gates of the oppressive garrison loom before you, and the battle waits for no scribe.
 
-Other inputs work the same way. `run past it to the next town` during a fight is refused by the engine ("Finish the fight and the salvage first") and narrated in-world. `mount it on my right arm` equips the salvaged weapon on that slot.
+Other inputs work the same way. `I duck behind the burned wall` makes an evasion roll. `fire the bolt-thrower` uses that weapon, or is refused while it's recharging. `run past it to the next town` during a fight is refused by the engine ("Finish the fight and the salvage first") and narrated in-world. `mount it on my right arm` equips the salvaged weapon on that slot.
 
 **Error handling example.** If the API key is missing, Gemini's free-tier limit is reached (error 429), Gemini is down or a request takes longer than 20 seconds, the app shows a short yellow warning explaining what happened and keeps playing with plain-text narration instead of crashing.
 

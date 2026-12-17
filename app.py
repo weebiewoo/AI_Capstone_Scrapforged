@@ -8,8 +8,9 @@ GameState and the story log live there.
 
 import streamlit as st
 
+import dice
 import narrator
-from engine import EXP_PER_LEVEL, MAX_HP, SLOTS, GameState
+from engine import EXP_PER_LEVEL, FISTS, MAX_HP, SLOTS, WEAK_POINT_BONUS, GameState
 
 st.set_page_config(page_title="Scrapforged", page_icon="⚙️", layout="wide")
 
@@ -17,6 +18,8 @@ st.set_page_config(page_title="Scrapforged", page_icon="⚙️", layout="wide")
 def tell(player_line: str | None, facts: dict) -> None:
     """Record the player's action, then the narration of its facts."""
     story = st.session_state.story
+    st.session_state.last_roll = dice.roll_from_facts(facts)  # None if no dice
+    st.session_state.roll_id = st.session_state.get("roll_id", 0) + 1
     if player_line:
         story.append(("user", player_line))
     try:
@@ -69,13 +72,24 @@ def handle_typed(text: str) -> None:
             move = {"action": "free_action"}
 
     action = move["action"]
+    slot = move.get("slot", "any")
     if action == "attack":
-        act(text, game.attack, player_said=text)
+        if slot == "any":  # Gemini didn't name one, or keywords were used
+            slot = game.find_slot(text)
+        act(text, game.attack, "best" if slot == "any" else slot, player_said=text)
+    elif action == "inspect":
+        act(text, game.inspect, player_said=text)
+    elif action == "brace":
+        act(text, game.brace, player_said=text)
+    elif action == "evade":
+        act(text, game.evade, player_said=text)
     elif action == "equip":
         if game.pending_salvage is None:
             act(text, game.equip_salvage, "left_arm", player_said=text)  # engine refuses
         else:
-            act(text, game.equip_salvage, game.pick_slot(move.get("slot", "any")), player_said=text)
+            if slot == "any":
+                slot = game.find_slot(text) if any(w in text.lower() for w in ("left", "right")) else "any"
+            act(text, game.equip_salvage, game.pick_slot(slot if slot != "best" else "any"), player_said=text)
     elif action == "scrap":
         act(text, game.scrap_salvage, player_said=text)
     elif action == "advance":
@@ -97,13 +111,24 @@ with st.sidebar:
     exp_into_level = game.exp % EXP_PER_LEVEL
     st.progress(exp_into_level / EXP_PER_LEVEL,
                 text=f"Level {game.level}  ·  EXP {exp_into_level} / {EXP_PER_LEVEL}")
-    st.metric("Damage per hit", f"{game.damage} + 1d6")
+    if game.weak_point:
+        st.caption(f"Weak point spotted: +{WEAK_POINT_BONUS} damage on your next attack")
+    if game.level_bonus:
+        st.caption(f"Level bonus: +{game.level_bonus} damage on every attack")
 
     st.subheader("Loadout")
-    for slot in SLOTS:
-        weapon = game.loadout[slot]
+    for slot in (*SLOTS, FISTS):
+        weapon = game.weapon_in(slot)
         label = slot.replace("_", " ").title()
-        st.write(f"**{label}:** {f'{weapon.name} (+{weapon.damage})' if weapon else 'empty'}")
+        if weapon is None:
+            st.write(f"**{label}:** empty")
+            continue
+        if game.is_ready(slot):
+            status = "ready"
+        else:
+            status = f"recharging, {game.cooldowns[slot]} turn(s)"
+        cd = f", cooldown {weapon.cooldown}" if weapon.cooldown else ""
+        st.write(f"**{label}:** {weapon.name}  \n{weapon.damage} dmg{cd} · *{status}*")
 
     st.subheader("Location")
     st.write(f"{game.location.name}  ({game.location_index + 1}/{len(game.world)})")
@@ -121,6 +146,9 @@ for role, text in st.session_state.story:
     with st.chat_message(role, avatar="🗿" if role == "user" else "📜"):
         st.write(text)
 
+if st.session_state.get("last_roll"):
+    dice.show_dice(st.session_state.last_roll, st.session_state.roll_id)
+
 if st.session_state.warning:
     st.warning(f"AI offline, using the simple fallback. ({st.session_state.warning})")
 
@@ -128,7 +156,7 @@ if st.session_state.warning:
 game_over = game.is_dead or game.victory
 typed = st.chat_input(
     "The run is over. Start a new one below." if game_over
-    else "What do you do? e.g. 'I smash its knee joint' or 'mount it on my right arm'",
+    else "What do you do? e.g. 'fire the bolt-thrower at its legs' or 'I duck behind the wall'",
     disabled=game_over,
 )
 if typed:
@@ -150,12 +178,25 @@ elif game.victory:
 else:
     st.caption("Quick actions")
     if game.in_combat:
-        if st.button(f"Attack the {game.enemy.name}"):
-            act("I attack!", game.attack)
+        ready = game.ready_attacks()
+        cols = st.columns(len(ready) + 3)
+        for col, slot in zip(cols, ready):
+            weapon = game.weapon_in(slot)
+            if col.button(f"⚔️ {weapon.name}", key=f"atk_{slot}", help=f"{weapon.damage} damage + 1d6"):
+                act(f"I attack with my {weapon.name}!", game.attack, slot)
+                st.rerun()
+        if cols[-3].button("🔍 Inspect", help=f"Perception roll: on 4+, +{WEAK_POINT_BONUS} damage next attack"):
+            act("I look for a weak point.", game.inspect)
+            st.rerun()
+        if cols[-2].button("🛡️ Brace", help="Take half damage this turn"):
+            act("I brace myself.", game.brace)
+            st.rerun()
+        if cols[-1].button("💨 Evade", help="Evasion roll: on 4+, dodge the hit completely"):
+            act("I dive for cover.", game.evade)
             st.rerun()
     elif game.pending_salvage:
         weapon = game.pending_salvage
-        st.info(f"Salvage: **{weapon.name}** (+{weapon.damage} damage, {weapon.kind} slot)")
+        st.info(f"Salvage: **{weapon.name}** ({weapon.damage} damage, cooldown {weapon.cooldown}, {weapon.kind} slot)")
         slots = [s for s in SLOTS if weapon.fits(s)]
         slot = st.selectbox("Mount it on", slots, format_func=lambda s: s.replace("_", " ").title())
         col1, col2 = st.columns(2)

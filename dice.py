@@ -1,0 +1,66 @@
+"""TTRPG-style dice roll animation for the Streamlit UI.
+
+The engine has ALREADY rolled the die; this file only shows that result
+with a short "tumbling" animation, like rolling a real d6 at the table.
+"""
+
+from __future__ import annotations
+
+import streamlit.components.v1 as components
+
+from engine import PLAYER_DIE
+
+
+def roll_from_facts(facts: dict) -> dict | None:
+    """Pick out the dice roll in an engine result, if there is one."""
+    action = facts.get("action")
+    if action == "attack":
+        roll = facts["player_roll"]
+        bonus = facts.get("weak_point_bonus", 0)
+        base = facts["damage_dealt"] - roll - bonus
+        detail = f"{base} + {roll}" + (f" + {bonus} weak point" if bonus else "")
+        return {"label": "Damage roll", "value": roll,
+                "result": f"{detail} = {facts['damage_dealt']} damage", "good": roll >= 4}
+    if action == "evade":
+        return {"label": f"Evasion roll (need {facts['needed']}+)", "value": facts["evade_roll"],
+                "result": "Dodged!" if facts["dodged"] else f"Hit for {facts['damage_taken']}",
+                "good": facts["dodged"]}
+    if action == "inspect":
+        return {"label": f"Perception roll (need {facts['needed']}+)", "value": facts["perception_roll"],
+                "result": "Weak point found!" if facts["weak_point_found"] else "No opening",
+                "good": facts["weak_point_found"]}
+    return None
+
+
+def show_dice(roll: dict, key: int) -> None:
+    """Draw a die that tumbles for a moment, then lands on the engine's roll."""
+    colour = "#4caf50" if roll["good"] else "#e57373"
+    html = f"""
+    <div id="card-{key}" style="font-family: sans-serif; display: flex; align-items: center;
+         gap: 16px; padding: 10px 14px; border-radius: 12px; background: #1f2430; color: #f2f2f2;">
+      <div id="die-{key}" style="width: 56px; height: 56px; border-radius: 10px; background: #f2f2f2;
+           color: #1f2430; font-size: 30px; font-weight: bold; display: flex; align-items: center;
+           justify-content: center; transition: transform 0.08s;">?</div>
+      <div>
+        <div style="font-size: 13px; opacity: 0.75;">{roll['label']} · d{PLAYER_DIE}</div>
+        <div id="res-{key}" style="font-size: 18px; font-weight: bold; color: {colour};
+             opacity: 0; transition: opacity 0.4s;">{roll['result']}</div>
+      </div>
+    </div>
+    <script>
+      const die = document.getElementById("die-{key}");
+      const res = document.getElementById("res-{key}");
+      let ticks = 0;
+      const spin = setInterval(() => {{
+        die.textContent = 1 + Math.floor(Math.random() * {PLAYER_DIE});
+        die.style.transform = "rotate(" + (Math.random() * 40 - 20) + "deg)";
+        if (++ticks >= 12) {{
+          clearInterval(spin);
+          die.textContent = "{roll['value']}";
+          die.style.transform = "scale(1.2)";
+          setTimeout(() => {{ die.style.transform = "scale(1)"; res.style.opacity = 1; }}, 150);
+        }}
+      }}, 70);
+    </script>
+    """
+    components.html(html, height=90)

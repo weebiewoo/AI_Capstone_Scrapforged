@@ -23,12 +23,16 @@ EXP_PER_KILL = 20
 EXP_PER_SCRAP = 10
 EXP_PER_LEVEL = 50
 DAMAGE_PER_LEVEL = 5
-BASE_DAMAGE = 8  # the golem's bare fists
 PLAYER_DIE = 6  # player adds 1d6 to every hit
-REPAIR_ON_ADVANCE = 15  # field repairs between locations (capped at MAX_HP)
+BRACE_FACTOR = 0.5  # bracing halves the enemy's next hit
+EVADE_TARGET = 4  # evading needs 1d6 >= this to dodge the hit completely
+INSPECT_TARGET = 4  # perception roll: 1d6 >= this reveals a weak point
+WEAK_POINT_BONUS = 8  # extra damage on the next attack after a weak point is found
+REPAIR_ON_ADVANCE = 22  # field repairs between locations (capped at MAX_HP)
 
 # Loadout slots: 2 arms, 2 shoulders. A weapon fits slots of its kind.
 SLOTS = ("left_arm", "right_arm", "left_shoulder", "right_shoulder")
+FISTS = "fists"  # the always-available attack, used like a fifth slot name
 
 
 @dataclass
@@ -36,7 +40,8 @@ class Weapon:
     """A salvageable weapon that bolts onto an arm or shoulder slot."""
     name: str
     damage: int
-    kind: str  # "arm" or "shoulder"
+    cooldown: int  # turns it can't fire after being used (0 = every turn)
+    kind: str  # "arm", "shoulder" or "fists"
 
     def fits(self, slot: str) -> bool:
         """Return True if this weapon can mount on the given slot."""
@@ -59,28 +64,31 @@ class Location:
     enemy: Enemy
 
 
+FIST_ATTACK = Weapon("Stone Fists", 8, 0, "fists")
+
+
 def build_world() -> list[Location]:
     """A fresh, linear run of 4 locations. The last enemy is the boss."""
     return [
         Location(
             "Ashen Watchpost",
             "A burned border fort where the faction's patrols gather.",
-            Enemy("Faction Sentry Golem", 30, Weapon("Rusted Halberd Arm", 6, "arm")),
+            Enemy("Faction Sentry Golem", 30, Weapon("Rusted Halberd Arm", 14, 1, "arm")),
         ),
         Location(
             "Drowned Mill Town",
             "A flooded town whose waterwheels now power faction forges.",
-            Enemy("Forge Warden", 45, Weapon("Bolt-Thrower Mount", 8, "shoulder")),
+            Enemy("Forge Warden", 45, Weapon("Bolt-Thrower Mount", 22, 2, "shoulder")),
         ),
         Location(
             "Cathedral of Chains",
             "A captured cathedral used as the faction's prison.",
-            Enemy("Iron Inquisitor", 60, Weapon("Flail of Penance", 10, "arm")),
+            Enemy("Iron Inquisitor", 60, Weapon("Flail of Penance", 18, 1, "arm")),
         ),
         Location(
             "The Sunken Throne",
             "The faction's seat of power, where something older stirs.",
-            Enemy("The High Regent", 90, Weapon("Corrupted Crown-Cannon", 14, "shoulder")),
+            Enemy("The High Regent", 90, Weapon("Corrupted Crown-Cannon", 32, 3, "shoulder")),
         ),
     ]
 
@@ -97,6 +105,9 @@ class GameState:
     location_index: int = 0
     enemy_hp: int = 0
     pending_salvage: Weapon | None = None  # set after a kill, until resolved
+    # Turns left before each slot can fire again (0 = ready).
+    cooldowns: dict[str, int] = field(default_factory=lambda: {slot: 0 for slot in SLOTS})
+    weak_point: bool = False  # set by a successful inspect, used by the next attack
 
     def __post_init__(self) -> None:
         """Set the first enemy's HP once the world is built."""
@@ -120,10 +131,22 @@ class GameState:
         return self.location.enemy
 
     @property
-    def damage(self) -> int:
-        """Damage per hit before the dice roll: fists + weapons + level bonus."""
-        weapons = sum(w.damage for w in self.loadout.values() if w)
-        return BASE_DAMAGE + weapons + (self.level - 1) * DAMAGE_PER_LEVEL
+    def level_bonus(self) -> int:
+        """Extra damage on every attack from levelling up."""
+        return (self.level - 1) * DAMAGE_PER_LEVEL
+
+    def weapon_in(self, slot: str) -> Weapon | None:
+        """The weapon in a slot, or the fists for the FISTS pseudo-slot."""
+        return FIST_ATTACK if slot == FISTS else self.loadout.get(slot)
+
+    def is_ready(self, slot: str) -> bool:
+        """True if that slot holds a weapon that is off cooldown."""
+        return self.weapon_in(slot) is not None and self.cooldowns.get(slot, 0) == 0
+
+    def ready_attacks(self) -> list[str]:
+        """Every slot that can attack this turn, strongest first."""
+        slots = [s for s in (*SLOTS, FISTS) if self.is_ready(s)]
+        return sorted(slots, key=lambda s: self.weapon_in(s).damage, reverse=True)
 
     @property
     def is_dead(self) -> bool:
@@ -146,21 +169,35 @@ class GameState:
         return self.is_boss and self.enemy_hp <= 0 and self.pending_salvage is None
 
     # --- Actions. Each returns a dict of FACTS for the narrator. ---------
-    def attack(self) -> dict:
-        """Trade one round of blows with the enemy and return the facts."""
-        if not self.in_combat:
-            raise ValueError("There is no enemy to attack.")
+    def attack(self, slot: str = "best") -> dict:
+        """Fire one weapon (or the fists), let the enemy answer, return the facts."""
+        self._require_combat()
+        if slot == "best":
+            slot = self.ready_attacks()[0]  # fists are always ready
+        weapon = self.weapon_in(slot)
+        if weapon is None:
+            raise ValueError(f"There is no weapon on your {slot.replace('_', ' ')}.")
+        if not self.is_ready(slot):
+            turns = self.cooldowns[slot]
+            raise ValueError(f"The {weapon.name} is still recharging ({turns} more turn{'s' if turns > 1 else ''}).")
 
         roll = random.randint(1, PLAYER_DIE)
-        dealt = self.damage + roll
+        bonus = WEAK_POINT_BONUS if self.weak_point else 0
+        self.weak_point = False
+        dealt = weapon.damage + self.level_bonus + bonus + roll
         self.enemy_hp = max(0, self.enemy_hp - dealt)
         facts = {
             "action": "attack",
+            "weapon": weapon.name,
             "enemy": self.enemy.name,
             "player_roll": roll,
+            "weak_point_bonus": bonus,
             "damage_dealt": dealt,
             "enemy_hp_left": self.enemy_hp,
         }
+        self._tick_cooldowns()
+        if slot != FISTS:
+            self.cooldowns[slot] = weapon.cooldown  # set AFTER the tick
 
         if self.enemy_hp == 0:
             level_before = self.level
@@ -173,11 +210,56 @@ class GameState:
                 salvage=self.enemy.weapon.name,
             )
             return facts
-
-        taken = random.randint(ENEMY_HIT_MIN, ENEMY_HIT_MAX)
-        self.hp = max(0, self.hp - taken)
-        facts.update(damage_taken=taken, player_hp_left=self.hp, player_dead=self.is_dead)
+        facts.update(self._enemy_hits())
         return facts
+
+    def brace(self) -> dict:
+        """Raise your guard: no attack, but the enemy's hit is halved."""
+        self._require_combat()
+        self._tick_cooldowns()
+        facts = {"action": "brace", "enemy": self.enemy.name}
+        facts.update(self._enemy_hits(factor=BRACE_FACTOR))
+        return facts
+
+    def evade(self) -> dict:
+        """Dive for cover: roll 1d6, and on EVADE_TARGET or more dodge the hit."""
+        self._require_combat()
+        self._tick_cooldowns()
+        roll = random.randint(1, PLAYER_DIE)
+        dodged = roll >= EVADE_TARGET
+        facts = {"action": "evade", "enemy": self.enemy.name, "evade_roll": roll,
+                 "needed": EVADE_TARGET, "dodged": dodged}
+        facts.update(self._enemy_hits(factor=0 if dodged else 1))
+        return facts
+
+    def inspect(self) -> dict:
+        """Perception roll: on INSPECT_TARGET or more, the next attack hits a weak point."""
+        self._require_combat()
+        self._tick_cooldowns()
+        roll = random.randint(1, PLAYER_DIE)
+        found = roll >= INSPECT_TARGET
+        self.weak_point = self.weak_point or found
+        facts = {"action": "inspect", "enemy": self.enemy.name, "perception_roll": roll,
+                 "needed": INSPECT_TARGET, "weak_point_found": found,
+                 "next_attack_bonus": WEAK_POINT_BONUS if found else 0}
+        facts.update(self._enemy_hits())
+        return facts
+
+    def _enemy_hits(self, factor: float = 1) -> dict:
+        """The enemy's counter-attack, scaled by factor; returns its facts."""
+        taken = round(random.randint(ENEMY_HIT_MIN, ENEMY_HIT_MAX) * factor)
+        self.hp = max(0, self.hp - taken)
+        return {"damage_taken": taken, "player_hp_left": self.hp, "player_dead": self.is_dead}
+
+    def _tick_cooldowns(self) -> None:
+        """One combat turn passes: every recharging weapon gets 1 turn closer."""
+        for slot in SLOTS:
+            self.cooldowns[slot] = max(0, self.cooldowns[slot] - 1)
+
+    def _require_combat(self) -> None:
+        """Raise unless there is a living enemy to fight."""
+        if not self.in_combat:
+            raise ValueError("There is no enemy to fight right now.")
 
     def equip_salvage(self, slot: str) -> dict:
         """Mount the pending salvage on a slot and return the facts."""
@@ -188,6 +270,7 @@ class GameState:
             raise ValueError(f"{weapon.name} only fits a {weapon.kind} slot.")
         replaced = self.loadout[slot]
         self.loadout[slot] = weapon
+        self.cooldowns[slot] = 0
         self.pending_salvage = None
         return {
             "action": "equip",
@@ -217,6 +300,8 @@ class GameState:
             raise ValueError("The run is already over.")
         self.location_index += 1
         self.enemy_hp = self.enemy.hp
+        self.cooldowns = {slot: 0 for slot in SLOTS}  # everything recharges on the road
+        self.weak_point = False
         hp_before = self.hp
         self.hp = min(MAX_HP, self.hp + REPAIR_ON_ADVANCE)
         return {
@@ -235,22 +320,46 @@ class GameState:
         if self.victory:
             return "The boss is destroyed and the realm is free."
         if self.in_combat:
+            arms = ", ".join(
+                f"{s}: {w.name} ({'ready' if self.is_ready(s) else 'recharging'})"
+                for s in (*SLOTS, FISTS) if (w := self.weapon_in(s))
+            )
             return (f"At {self.location.name}, fighting the {self.enemy.name} "
-                    f"(enemy HP {self.enemy_hp}, player HP {self.hp}).")
+                    f"(enemy HP {self.enemy_hp}, player HP {self.hp}). Weapons: {arms}.")
         if self.pending_salvage:
             w = self.pending_salvage
             return (f"The enemy is destroyed. Salvage on the ground: {w.name} "
-                    f"(+{w.damage} damage, fits a {w.kind} slot). Equip it or scrap it.")
+                    f"({w.damage} damage, {w.cooldown}-turn cooldown, fits a {w.kind} slot). "
+                    "Equip it or scrap it.")
         return f"{self.location.name} is clear. The road onward is open."
 
-    def pick_slot(self, side: str = "any") -> str:
+    def pick_slot(self, wanted: str = "any") -> str:
         """Choose the slot for the pending salvage: the named side, else a free one."""
         weapon = self._require_salvage()
         options = [s for s in SLOTS if weapon.fits(s)]
+        side = wanted.split("_")[0]  # accepts "left", "right" or "left_arm" etc.
         if side in ("left", "right"):
             return f"{side}_{weapon.kind}"
         free = [s for s in options if self.loadout[s] is None]
         return (free or options)[0]
+
+    def find_slot(self, text: str) -> str:
+        """Guess which weapon a sentence means ("fire the bolt-thrower"), else "best"."""
+        text = text.lower()
+        if any(word in text for word in ("fist", "punch")):
+            return FISTS
+        for slot in SLOTS:  # a weapon named by any long word of its name
+            weapon = self.loadout[slot]
+            if weapon and any(len(w) > 3 and w in text for w in weapon.name.lower().split()):
+                return slot
+        sides = [side for side in ("left", "right") if side in text]
+        kinds = [kind for kind in ("arm", "shoulder") if kind in text]
+        candidates = [s for s in SLOTS if self.loadout[s]
+                      and (not sides or s.startswith(sides[0]))
+                      and (not kinds or s.endswith(kinds[0]))]
+        if (sides or kinds) and candidates:
+            return candidates[0]
+        return "best"
 
     def _require_salvage(self) -> Weapon:
         """Return the pending salvage, or raise if there is none."""
