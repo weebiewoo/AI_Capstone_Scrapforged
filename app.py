@@ -176,7 +176,19 @@ def handle_typed(text: str) -> None:
         st.session_state.warning = "Something went wrong with that move, so nothing happened. Try again."
         facts = {"action": "free_action", "situation": game.situation()}
     facts["player_said"] = text
-    tell(text, facts)
+    tell(None, facts)  # the player's line is already in the story (see queue_turn)
+
+
+def queue_turn(player_line: str, work) -> None:
+    """Show the player's line right away; run the (slow) turn on the next redraw.
+
+    Streamlit only draws after the script finishes, so a turn that waits on Gemini
+    would hide the player's message until the end. Instead we store the work and
+    rerun: the next run draws the message, then runs the work under a spinner.
+    """
+    st.session_state.story.append(("user", player_line, {}))
+    st.session_state.pending = work
+    st.rerun()
 
 
 def hp_bar(label: str, current: int, maximum: int, colour: str) -> None:
@@ -332,6 +344,12 @@ for role, text, *extra in st.session_state.story:  # extra = number colours, if 
     marks = extra[0] if extra else {}
     with st.chat_message(role, avatar="🗿" if role == "user" else "📜"):
         st.markdown(highlight(text, marks))
+pending = st.session_state.pop("pending", None)
+if pending is not None:  # a turn was just submitted: its line is drawn above
+    with st.chat_message("assistant", avatar="📜"):
+        with st.spinner("The runes flicker as your golem's will takes shape..."):
+            pending()
+    st.rerun()
 if st.session_state.get("last_rolls"):
     new_roll = st.session_state.roll_id != st.session_state.get("shown_roll_id")
     st.session_state.shown_roll_id = st.session_state.roll_id
@@ -347,10 +365,9 @@ typed = st.chat_input(
     else "What do you do? e.g. 'fire the bolt-thrower at its legs' or 'I duck behind the wall'",
     disabled=game_over,
 )
-if typed:
+if typed and narrator.clean_input(typed):
     st.session_state.warning = None
-    handle_typed(typed)
-    st.rerun()
+    queue_turn(narrator.clean_input(typed), lambda: handle_typed(typed))
 
 # --- Quick actions: buttons for the moves the engine allows right now ----
 if game.is_dead:
@@ -370,17 +387,13 @@ elif show_quick:
             for slot in game.ready_attacks():
                 weapon = game.weapon_in(slot)
                 if st.button(f"⚔️ {weapon.name}", key=f"atk_{slot}", help=f"{weapon.damage} damage + 1d{PLAYER_DIE}"):
-                    act(f"I attack with my {weapon.name}!", game.attack, slot)
-                    st.rerun()
+                    queue_turn(f"I attack with my {weapon.name}!", lambda s=slot: act(None, game.attack, s))
             if st.button("🔍 Inspect", help=f"Perception roll: on {INSPECT_TARGET}+, {WEAK_POINT_MULTIPLIER}x damage on the next attack"):
-                act("I look for a weak point.", game.inspect)
-                st.rerun()
+                queue_turn("I look for a weak point.", lambda: act(None, game.inspect))
             if st.button("🛡️ Brace", help="Take half damage this turn"):
-                act("I brace myself.", game.brace)
-                st.rerun()
+                queue_turn("I brace myself.", lambda: act(None, game.brace))
             if st.button("💨 Evade", help=f"Evasion roll: on {EVADE_TARGET}+, dodge the hit completely"):
-                act("I dive for cover.", game.evade)
-                st.rerun()
+                queue_turn("I dive for cover.", lambda: act(None, game.evade))
     elif game.pending_salvage:
         weapon = game.pending_salvage
         st.info(f"Salvage: **{weapon.name}** ({weapon.damage} damage, cooldown {weapon.cooldown}, {weapon.kind} slot)")
@@ -388,12 +401,9 @@ elif show_quick:
         slot = st.selectbox("Mount it on", slots, format_func=lambda s: s.replace("_", " ").title())
         with st.container(horizontal=True):
             if st.button("Equip"):
-                act(f"I mount the {weapon.name}.", game.equip_salvage, slot)
-                st.rerun()
+                queue_turn(f"I mount the {weapon.name}.", lambda s=slot: act(None, game.equip_salvage, s))
             if st.button("Scrap for EXP"):
-                act(f"I scrap the {weapon.name}.", game.scrap_salvage)
-                st.rerun()
+                queue_turn(f"I scrap the {weapon.name}.", lambda: act(None, game.scrap_salvage))
     else:
         if st.button("March to the next location"):
-            act("Onward.", game.advance)
-            st.rerun()
+            queue_turn("Onward.", lambda: act(None, game.advance))
