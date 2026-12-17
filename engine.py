@@ -31,6 +31,22 @@ INSPECT_TARGET = 10  # perception roll: 1d20 >= this reveals a weak point (55%)
 WEAK_POINT_BONUS = 8  # extra damage on the next attack after a weak point is found
 REPAIR_ON_ADVANCE = 22  # field repairs between locations (capped at MAX_HP)
 
+# --- Improvised actions: the AI is the DM, this table is the rulebook -------
+# For creative moves ("I throw sand in its eyes") Gemini may only pick an effect
+# and a difficulty from these tables. The code rolls the d20 and applies it.
+DIFFICULTY_CLASSES = {"easy": 8, "normal": 12, "hard": 16}  # d20 target
+IMPROVISE_EFFECTS = {
+    # name: (what it does, minimum difficulty so strong effects can't be cheap)
+    "blind": ("the enemy misses this attack and its next two", "normal"),
+    "stagger": ("the enemy misses this attack and its next three", "hard"),
+    "weak_point": (f"+{WEAK_POINT_BONUS} damage on your next attack", "easy"),
+    "disarm": ("the enemy hits for half damage this turn and the next 4", "normal"),
+    "hazard": ("the surroundings crash down on the enemy for 25 damage", "normal"),
+}
+HAZARD_DAMAGE = 25
+# How many enemy attacks each status effect covers, starting with this turn's.
+EFFECT_TURNS = {"blind": 3, "stagger": 4, "disarm": 5}
+
 # Loadout slots: 2 arms, 2 shoulders. A weapon fits slots of its kind.
 SLOTS = ("left_arm", "right_arm", "left_shoulder", "right_shoulder")
 FISTS = "fists"  # the always-available attack, used like a fifth slot name
@@ -109,6 +125,8 @@ class GameState:
     # Turns left before each slot can fire again (0 = ready).
     cooldowns: dict[str, int] = field(default_factory=lambda: {slot: 0 for slot in SLOTS})
     weak_point: bool = False  # set by a successful inspect, used by the next attack
+    # Status effects on the enemy from improvised actions: name -> attacks left.
+    enemy_effects: dict[str, int] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         """Set the first enemy's HP once the world is built."""
@@ -207,17 +225,7 @@ class GameState:
         if slot != FISTS:
             self.cooldowns[slot] = weapon.cooldown  # set AFTER the tick
 
-        if self.enemy_hp == 0:
-            level_before = self.level
-            self.exp += EXP_PER_KILL
-            self.pending_salvage = self.enemy.weapon
-            facts.update(
-                enemy_destroyed=True,
-                exp_gained=EXP_PER_KILL,
-                leveled_up=self.level > level_before,
-                salvage=self.enemy.weapon.name,
-                final_boss=self.is_boss,
-            )
+        if self._check_kill(facts):
             return facts
         if not counter:
             facts.update(self._enemy_hits())
@@ -277,11 +285,77 @@ class GameState:
         facts.update(self._enemy_hits())
         return facts
 
+    def improvise(self, effect: str, difficulty: str = "normal") -> dict:
+        """A creative action: roll 1d20 against the difficulty, apply the effect on success.
+
+        Gemini proposes the effect and difficulty, but only from the tables above,
+        and the difficulty is raised to the effect's minimum if it asked for less.
+        """
+        self._require_combat()
+        if effect not in IMPROVISE_EFFECTS:
+            raise ValueError("That trick has no clear effect in battle.")
+        what, minimum = IMPROVISE_EFFECTS[effect]
+        if DIFFICULTY_CLASSES.get(difficulty, 0) < DIFFICULTY_CLASSES[minimum]:
+            difficulty = minimum  # unknown or too-easy difficulty gets clamped up
+        dc = DIFFICULTY_CLASSES[difficulty]
+        self._tick_cooldowns()
+        roll = random.randint(1, CHECK_DIE)
+        success = roll >= dc
+        facts = {"action": "improvise", "enemy": self.enemy.name, "effect": effect,
+                 "effect_description": what, "difficulty": difficulty, "needed": dc,
+                 "check_roll": roll, "success": success}
+        if success and effect == "hazard":
+            self.enemy_hp = max(0, self.enemy_hp - HAZARD_DAMAGE)
+            facts.update(damage_dealt=HAZARD_DAMAGE, enemy_hp_left=self.enemy_hp)
+            if self._check_kill(facts):
+                return facts
+        if success and effect == "weak_point":
+            self.weak_point = True
+        elif success and effect in EFFECT_TURNS:
+            self.enemy_effects[effect] = EFFECT_TURNS[effect]  # covers this turn's hit too
+        facts.update(self._enemy_hits())
+        return facts
+
+    def _check_kill(self, facts: dict) -> bool:
+        """If the enemy just hit 0 HP, award EXP, drop salvage, add the facts."""
+        if self.enemy_hp > 0:
+            return False
+        level_before = self.level
+        self.exp += EXP_PER_KILL
+        self.pending_salvage = self.enemy.weapon
+        self.enemy_effects = {}
+        facts.update(
+            enemy_destroyed=True,
+            exp_gained=EXP_PER_KILL,
+            leveled_up=self.level > level_before,
+            salvage=self.enemy.weapon.name,
+            final_boss=self.is_boss,
+        )
+        return True
+
     def _enemy_hits(self, factor: float = 1) -> dict:
-        """The enemy's counter-attack, scaled by factor; returns its facts."""
+        """The enemy's counter-attack, scaled by factor and its status effects."""
+        facts = {}
+        for miss_effect in ("stagger", "blind"):
+            if self.enemy_effects.get(miss_effect, 0) > 0:
+                self._use_effect(miss_effect)
+                factor = 0
+                facts["enemy_missed_because"] = miss_effect
+                break
+        if factor and self.enemy_effects.get("disarm", 0) > 0:
+            self._use_effect("disarm")
+            factor *= 0.5
+            facts["enemy_weakened_because"] = "disarm"
         taken = round(random.randint(ENEMY_HIT_MIN, ENEMY_HIT_MAX) * factor)
         self.hp = max(0, self.hp - taken)
-        return {"damage_taken": taken, "player_hp_left": self.hp, "player_dead": self.is_dead}
+        facts.update(damage_taken=taken, player_hp_left=self.hp, player_dead=self.is_dead)
+        return facts
+
+    def _use_effect(self, name: str) -> None:
+        """Count down one use of an enemy status effect, removing it at zero."""
+        self.enemy_effects[name] -= 1
+        if self.enemy_effects[name] <= 0:
+            del self.enemy_effects[name]
 
     def _tick_cooldowns(self) -> None:
         """One combat turn passes: every recharging weapon gets 1 turn closer."""
@@ -334,6 +408,7 @@ class GameState:
         self.enemy_hp = self.enemy.hp
         self.cooldowns = {slot: 0 for slot in SLOTS}  # everything recharges on the road
         self.weak_point = False
+        self.enemy_effects = {}
         hp_before = self.hp
         self.hp = min(MAX_HP, self.hp + REPAIR_ON_ADVANCE)
         return {
@@ -356,8 +431,10 @@ class GameState:
                 f"{s}: {w.name} ({'ready' if self.is_ready(s) else 'recharging'})"
                 for s in (*SLOTS, FISTS) if (w := self.weapon_in(s))
             )
+            effects = ", ".join(self.enemy_effects) or "none"
             return (f"At {self.location.name}, fighting the {self.enemy.name} "
-                    f"(enemy HP {self.enemy_hp}, player HP {self.hp}). Weapons: {arms}.")
+                    f"(enemy HP {self.enemy_hp}, player HP {self.hp}). Weapons: {arms}. "
+                    f"Enemy conditions: {effects}.")
         if self.pending_salvage:
             w = self.pending_salvage
             return (f"The enemy is destroyed. Salvage on the ground: {w.name} "

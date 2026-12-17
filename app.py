@@ -13,7 +13,7 @@ import streamlit as st
 import dice
 import narrator
 from engine import (PLAYER_DIE, ENEMY_HIT_MAX, ENEMY_HIT_MIN, EVADE_TARGET, EXP_PER_LEVEL, INSPECT_TARGET, FISTS, MAX_HP, SLOTS,
-                    WEAK_POINT_BONUS, GameState)
+                    WEAK_POINT_BONUS, IMPROVISE_EFFECTS, GameState)
 
 st.set_page_config(page_title="Scrapforged", page_icon="⚙️", layout="wide")
 
@@ -93,6 +93,8 @@ def run_move(game: GameState, move: dict, text: str) -> dict:
         return game.inspect()
     if action == "brace":
         return game.brace()
+    if action == "improvise":  # the engine validates and clamps effect + difficulty
+        return game.improvise(move.get("effect", ""), move.get("difficulty", "normal"))
     if action == "evade":
         return game.evade()
     if action == "equip":
@@ -281,6 +283,10 @@ if show_enemy:
             hp_bar("HP", game.enemy_hp, enemy.hp, "#e53935")
             if game.enemy_hp == 0:
                 st.caption("Destroyed")
+            if game.enemy_effects:
+                st.markdown("**Conditions**")
+                for name, left in game.enemy_effects.items():
+                    st.write(f"{name.title()}: {IMPROVISE_EFFECTS[name][0]} ({left} left)")
             st.markdown("**Armament**")
             st.write(f"{enemy.weapon.name}  \nHits for {ENEMY_HIT_MIN}–{ENEMY_HIT_MAX} each turn")
             st.markdown("**Salvage**")

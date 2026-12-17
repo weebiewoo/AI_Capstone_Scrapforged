@@ -33,6 +33,19 @@ Each turn in a fight, the player picks one action. The enemy then hits back for 
 | Brace | Take half damage this turn | none |
 | Evade | Dive for cover. On 10+ on a d20, the enemy's hit misses completely | Evasion roll (d20) |
 | Dodge & counter | Evade, and only if the dodge works, strike back at once with a weapon | Evasion roll (d20), then damage roll (d6) |
+| Improvise | Any creative stunt you type, like "I throw ash in its eyes" (see below) | Check roll (d20) |
+
+**Improvised actions: the AI is the DM, the code is the rulebook.** When the player types a creative tactic that isn't a plain attack or dodge, Gemini acts like a tabletop DM: it picks the closest effect from a fixed menu in `engine.py` and how hard the stunt is. The code rolls a d20 against that difficulty and applies the effect only on a success. Gemini can't invent HP, EXP, loot or new effects, and it can't make a strong effect cheap: each effect has a minimum difficulty that the engine enforces.
+
+| Effect | What it does on a success | Example input | Minimum difficulty |
+| --- | --- | --- | --- |
+| Blind | The enemy misses this attack and its next two | "I throw a handful of ash into its eye slits" | normal (12+) |
+| Stagger | The enemy misses this attack and its next three | "I ram the cart into its legs so it topples" | hard (16+) |
+| Disarm | The enemy hits for half damage this turn and the next 4 | "I wrap a chain around its sword arm" | normal (12+) |
+| Hazard | The surroundings hit the enemy for 25 damage | "I kick the burning tower so it collapses on it" | normal (12+) |
+| Weak point | +8 damage on your next attack | "I pry a plate loose with my fingers" | easy (8+) |
+
+Difficulties are easy 8+, normal 12+ and hard 16+ on a d20. A failed stunt does nothing and the enemy still hits, so tricks are a gamble: worth it when your big weapon is recharging or you need a breather, but spamming them loses to plain attacking. Active effects show under **Conditions** in the enemy panel.
 
 **Combo turns.** One message can hold up to two moves, with TTRPG-style rules:
 - **Evade or Inspect, then attack** ("I dodge and counter!", "find a weak spot and strike"). The second move only happens if the first roll succeeds: a successful dodge or a spotted weak point opens the enemy up for an immediate attack. A failed roll loses the attack.
@@ -88,7 +101,7 @@ Optional: `python engine.py` plays a full run in the terminal without the AI, wh
 
 The player types what they want to do in the text box (or uses the quick-action buttons). Each turn works like this:
 
-1. **Understand the input.** Short commands of up to 3 words that name one kind of move ("attack", "take cover", "scrap it", "march on"), plus "dodge and counter", are matched by keywords in code, with no AI call. Anything longer or mixed goes to Gemini with `INTERPRETER_PROMPT`, which maps it to one or two moves: attack (with a chosen weapon), inspect, brace, evade, equip, scrap, advance, a harmless "free action" or "off-topic".
+1. **Understand the input.** Short commands of up to 3 words that name one kind of move ("attack", "take cover", "scrap it", "march on"), plus "dodge and counter", are matched by keywords in code, with no AI call. Anything longer or mixed goes to Gemini with `INTERPRETER_PROMPT`, which maps it to one or two moves: attack (with a chosen weapon), inspect, brace, evade, improvise (with an effect and difficulty from the menu), equip, scrap, advance, a harmless "free action" or "off-topic". This is still one Gemini call.
 2. **Resolve it in code.** The engine checks whether the move is legal right now (for example, whether that weapon has recharged) and rolls the dice, which the UI shows with a short dice animation. Gemini never changes HP, EXP or loot.
 3. **Narrate it.** Gemini turns the engine's facts, plus the player's own words, into 2 to 4 sentences using `SYSTEM_PROMPT`.
 
@@ -109,7 +122,7 @@ The player types what they want to do in the text box (or uses the quick-action 
 
 > The arcane runes glowing along your iron-and-stone gauntlets flicker and dim, entirely unresponsive to such strange, mercantile mutterings. Outside your cockpit, the oppressive iron banners of the ruling faction snap in the wind, reminding you that the battlefield waits for no one.
 
-Other inputs work the same way. `I duck behind the burned wall` makes an evasion roll. `fire the bolt-thrower` uses that weapon, or is refused while it's recharging. `run past it to the next town` during a fight is refused by the engine ("Finish the fight and the salvage first") and narrated in-world. `mount it on my right arm` equips the salvaged weapon on that slot. `I roll behind the pillar and riposte with my fists` becomes evade + attack: two dice roll, and the counter only lands if the evasion roll succeeds.
+Other inputs work the same way. `I duck behind the burned wall` makes an evasion roll. `fire the bolt-thrower` uses that weapon, or is refused while it's recharging. `run past it to the next town` during a fight is refused by the engine ("Finish the fight and the salvage first") and narrated in-world. `mount it on my right arm` equips the salvaged weapon on that slot. `I roll behind the pillar and riposte with my fists` becomes evade + attack: two dice roll, and the counter only lands if the evasion roll succeeds. `I wrap a chain around its sword arm` becomes an improvised "disarm" at normal difficulty: a d20 rolls against 12, and on a success the enemy's hits are halved for a while.
 
 **Error handling example.** If the API key is missing, Gemini's free-tier limit is reached (error 429), Gemini is down or a request takes longer than 20 seconds, the app shows a short yellow warning explaining what happened and keeps playing with plain-text narration instead of crashing.
 
@@ -122,4 +135,4 @@ Other inputs work the same way. `I duck behind the burned wall` makes an evasion
 ## 7. Future Improvements
 
 - Add branching paths, more enemy types and a save system so a run can be resumed later.
-- More combos and enemy behaviour, for example enemies that charge up a big attack you can see coming and dodge, or a brace that reflects some damage.
+- More improvised effects (for example, using the environment to repair, or tricks that only work in certain locations) and enemy behaviour, for example enemies that charge up a big attack you can see coming and dodge, or a brace that reflects some damage.

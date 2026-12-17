@@ -25,6 +25,11 @@ def roll_from_facts(facts: dict) -> dict | None:
         return {"label": f"Evasion roll (need {facts['needed']}+)", "value": facts["evade_roll"], "sides": CHECK_DIE,
                 "result": "Dodged!" if facts["dodged"] else f"Hit for {facts['damage_taken']}",
                 "colour": "#4caf50" if facts["dodged"] else "#e53935"}
+    if action == "improvise":
+        return {"label": f"{facts['difficulty'].title()} check (need {facts['needed']}+)",
+                "value": facts["check_roll"], "sides": CHECK_DIE,
+                "result": facts["effect_description"].capitalize() + "!" if facts["success"] else "It fails",
+                "colour": "#4caf50" if facts["success"] else "#9e9e9e"}
     if action == "inspect":
         return {"label": f"Perception roll (need {facts['needed']}+)", "value": facts["perception_roll"], "sides": CHECK_DIE,
                 "result": "Weak point found!" if facts["weak_point_found"] else "No opening",
