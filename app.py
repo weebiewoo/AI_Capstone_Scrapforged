@@ -12,7 +12,7 @@ import streamlit as st
 
 import dice
 import narrator
-from engine import (PLAYER_DIE, BACK_OFF_TARGET, ENEMY_HIT_MAX, ENEMY_HIT_MIN, EVADE_TARGET, EXP_PER_LEVEL, INSPECT_TARGET, FISTS, MAX_HP, SLOTS,
+from engine import (PLAYER_DIE, CHECK_DIE, BACK_OFF_TARGET, ENEMY_HIT_MAX, ENEMY_HIT_MIN, EVADE_TARGET, EXP_PER_LEVEL, INSPECT_TARGET, FISTS, MAX_HP, SLOTS,
                     WEAK_POINT_MULTIPLIER, IMPROVISE_EFFECTS, ENEMY_INTENTS, GameState)
 
 st.set_page_config(page_title="Scrapforged", page_icon="⚙️", layout="wide")
@@ -281,39 +281,52 @@ elif not isinstance(st.session_state.game, GameState):
     st.session_state.note = "The game's rules were updated, so a new run has started."
 game: GameState = st.session_state.game
 
-HOW_TO_PLAY = f"""
-**Type what you want to do** in the box at the bottom, in your own words:
-"fire the bolt-thrower at its legs", "I duck behind the wall", "scrap it and march on".
-The quick-action buttons under the story do the common moves in one click.
-Feeling creative? Try something bold. The world may reward a clever idea.
-
-**Dice.** Attacks add a d6 to your weapon's damage. Risky moves (dodging,
-inspecting, backing off, stunts) roll a d20 and need **{EVADE_TARGET}+**. Fail one and your
-next check has **advantage**: roll two d20s, keep the higher.
-
-**Weapons.** Each arm and shoulder slot holds its own weapon with its own
-damage and **cooldown** (turns before it can fire again). Your stone fists are
-always ready. Beaten enemies drop their weapon: **equip** it on a free slot, or
-**scrap** it for EXP. Every {EXP_PER_LEVEL} EXP is a level, worth extra damage.
-
-**Range.** Fights usually start **Far**: only ranged weapons reach, and the enemy
-must close in before it can hit you. Melee needs **Near**. **Back off** to get
-distance again. Beware ambushes: some enemies strike first.
-
-**Read the enemy.** Up close, the enemy panel shows its **next move**.
-Answer it well (dodge a sweep, brace a grab) for a bonus.
-
-**Inspect** to find a weak point ({WEAK_POINT_MULTIPLIER}x damage on your next hit). Your first
-inspect each fight is free. **Brace** halves the next hit.
-
-Defeat all four guardians to win. If your golem falls, the run is over.
-"""
+def sample_card(text: str) -> None:
+    """A small bordered example box for the How to play guide."""
+    with st.container(border=True):
+        st.markdown(text)
 
 
 @st.dialog("How to play", width="medium")
 def how_to_play() -> None:
-    """Pop-up with the rules, opened from the header button."""
-    st.markdown(HOW_TO_PLAY)
+    """Pop-up guide with tabs and real UI pieces as examples."""
+    basics, dice_tab, fight, gear = st.tabs(["✍️ Basics", "🎲 Dice", "⚔️ Fighting", "🛠️ Gear"])
+    with basics:
+        st.markdown(
+            "- **Type what you do**, in your own words.\n"
+            "- Or click a **quick action** under the story.\n"
+            "- Beat all **4 guardians** to win. If your golem falls, the run ends."
+        )
+        sample_card("🗿 *fire the bolt-thrower at its legs*  \n🗿 *I duck behind the burned wall*  \n"
+                    "🗿 *scrap it and march on*")
+        hp_bar("Your HP", 72, MAX_HP, "#43a047")
+        st.caption("💡 Feeling creative? Try something bold. The world may reward a clever idea.")
+    with dice_tab:
+        st.markdown(f"- **Attacks:** weapon damage **+ 1d{PLAYER_DIE}**\n"
+                    f"- **Risky moves** (dodge, inspect, back off, stunts): **d20, need {EVADE_TARGET}+**")
+        dice.show_dice({"label": "Damage roll", "value": 4, "sides": PLAYER_DIE,
+                        "result": "14 + 4 = 18 damage", "colour": "#ff9800"}, "help-dmg", animate=False)
+        st.markdown("- **Failed a check?** The next one has **advantage**: two d20s, keep the higher.")
+        dice.show_dice({"label": f"Evasion roll (need {EVADE_TARGET}+) · advantage", "value": 15,
+                        "values": [6, 15], "sides": CHECK_DIE, "result": "Dodged!",
+                        "colour": "#4caf50"}, "help-adv", animate=False)
+    with fight:
+        st.markdown("- **🏹 Far:** only ranged weapons reach. The enemy must close in first.\n"
+                    "- **⚔️ Near:** melee range. **↩️ Back off** (d20) to get distance again.\n"
+                    "- ⚠️ Some fights are **ambushes**: the enemy strikes first.")
+        sample_card("**Range:** ⚔️ Near, melee range  \n**Next move:** it crouches for a leg sweep")
+        st.markdown("- **Read the next move** and answer it well for a bonus "
+                    "(dodge a sweep, brace a grab).\n"
+                    "- 🛡️ **Brace** halves the next hit. 💨 **Evade** dodges it on a good roll.")
+    with gear:
+        st.markdown("- Each **slot** holds its own weapon with its own **cooldown**.\n"
+                    "- ✊ Your **fists** are always ready.")
+        sample_card("**Left Arm:** Rusted Halberd  \n14 dmg, cooldown 1, melee · *ready*  \n"
+                    "**Right Shoulder:** Bolt-Thrower  \n22 dmg, cooldown 2, ranged · *recharging, 1 turn(s)*")
+        st.markdown(f"- Beaten enemies drop their weapon: **equip** it or **scrap** it for EXP.\n"
+                    f"- Every **{EXP_PER_LEVEL} EXP** is a level: more damage on every hit.\n"
+                    f"- 🔍 **Inspect** finds a weak point: **{WEAK_POINT_MULTIPLIER}x** damage next hit. "
+                    "Your first inspect each fight is **free**.")
 
 
 # --- Intro card: shown once, before the first run starts -------------------
