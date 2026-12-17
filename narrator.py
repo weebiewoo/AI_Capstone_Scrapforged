@@ -69,6 +69,11 @@ Rules you must follow:
    is a d20 check: "escaped" true means they broke away to far range and the
    enemy's strike missed. "ambush": true means the enemy sprang from hiding and
    struck first as the player arrived. Never describe a melee hit from far.
+   ENEMY MOVES: "enemy_move" is how the enemy attacked this turn (strike,
+   heavy_blow, leg_sweep or grab); describe that kind of attack.
+   "answered_enemy_move" means the player read the enemy's move and countered it
+   well (show the payoff). If "enemy_next" is present, END with one short
+   sentence showing the enemy preparing that move, so the player can react.
 7. "improvise" is a creative stunt checked with a d20 against "needed". Describe
    the attempt in the player's words. If "success" is true, show exactly the
    "effect_description" happening; if false, the stunt fails. "enemy_missed_because"
@@ -327,6 +332,8 @@ def fallback(facts: dict) -> str:
         return " ".join(fallback(step) for step in facts["steps"])
     if action == "counter_missed":
         return f"No counter-attack: {facts['reason']}"
+    if facts.get("enemy_next") and not facts.get("_telegraphed"):
+        return fallback({**facts, "_telegraphed": True}) + f" {facts['enemy_next']}!"
     if facts.get("enemy_advanced"):  # at far range the enemy only closes in
         quiet = {k: v for k, v in facts.items() if k not in ("enemy_advanced", "damage_taken")}
         quiet["no_enemy_hit"] = True
@@ -356,6 +363,8 @@ def fallback(facts: dict) -> str:
     if action == "brace":
         if "damage_taken" not in facts:
             return "You raise your guard."
+        if facts.get("answered_enemy_move") == "grab":
+            return f"You plant your feet and the {facts['enemy']}'s grab slides off your guard."
         return f"You raise your guard. The {facts['enemy']} hits for only {facts['damage_taken']}."
     if action == "evade":
         if facts["dodged"] or "damage_taken" not in facts:

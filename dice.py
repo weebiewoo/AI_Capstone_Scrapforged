@@ -15,7 +15,8 @@ def check_roll(facts: dict, key: str, label: str, result: str, success: bool, fa
     """Describe a d20 check for show_dice, including both dice when it had advantage."""
     dice = facts.get("dice", [facts[key]])
     if len(dice) > 1:
-        label += " · advantage, keep the higher"
+        why = "you read its move" if facts.get("answered_enemy_move") else "after a failure"
+        label += f" · advantage ({why}), keep the higher"
     return {"label": label, "value": facts[key], "values": dice, "sides": CHECK_DIE,
             "result": result, "colour": "#4caf50" if success else fail_colour}
 
@@ -63,12 +64,14 @@ def enemy_roll_from_facts(facts: dict) -> dict | None:
     taken = facts["damage_taken"]
     if facts.get("enemy_missed_because"):
         result = f"Misses! ({facts['enemy_missed_because']})"
-    elif taken != facts["enemy_roll"]:  # halved by a brace or a disarm
-        reason = "disarmed" if facts.get("enemy_weakened_because") else "braced"
-        result = f"{facts['enemy_roll']} halved ({reason}) = hits you for {taken}"
+    elif facts.get("answered_enemy_move") == "grab":
+        result = "Grab shrugged off! No damage"
+    elif taken != facts["enemy_roll"]:  # changed by a heavy blow, a brace or a disarm
+        result = f"{facts['enemy_roll']} → hits you for {taken}"
     else:
         result = f"Hits you for {taken}"
-    return {"label": "Enemy strike", "value": facts["enemy_roll"], "low": ENEMY_HIT_MIN,
+    move = facts.get("enemy_move", "strike").replace("_", " ")
+    return {"label": f"Enemy {move}", "value": facts["enemy_roll"], "low": ENEMY_HIT_MIN,
             "sides": ENEMY_HIT_MAX, "result": result, "colour": "#9e9e9e" if taken == 0 else "#e53935"}
 
 

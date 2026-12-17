@@ -46,6 +46,17 @@ IMPROVISE_EFFECTS = {
     "hazard": ("the surroundings crash down on the enemy for 25 damage", "normal"),
 }
 HAZARD_DAMAGE = 25
+
+# --- Telegraphed enemy moves ----------------------------------------------
+# Before your turn the enemy shows what it's about to do. Answering it with the
+# right move pays off: advantage on that move's d20 check, or (brace vs grab)
+# shrugging it off completely. name: (telegraph, damage factor, answers, weight)
+ENEMY_INTENTS = {
+    "strike": ("readies a plain strike", 1.0, (), 4),
+    "heavy_blow": ("winds up a heavy blow (1.5x damage)", 1.5, ("evade", "back_off"), 2),
+    "leg_sweep": ("crouches for a leg sweep", 1.0, ("evade", "improvise"), 2),
+    "grab": ("reaches out to grab you", 1.0, ("brace",), 2),
+}
 # How many enemy attacks each status effect covers, starting with this turn's.
 EFFECT_TURNS = {"blind": 2, "stagger": 1, "disarm": 5}
 
@@ -133,6 +144,7 @@ class GameState:
     advantage: bool = False  # after a failed d20 check, the next one rolls 2d20, keeps the higher
     free_inspect: bool = True  # the first inspect each fight is a free action
     far: bool = True  # range: every fight starts Far; the enemy must close in to strike
+    intent: str = "strike"  # the enemy's telegraphed next move (see ENEMY_INTENTS)
     # Status effects on the enemy from improvised actions: name -> attacks left.
     enemy_effects: dict[str, int] = field(default_factory=dict)
 
@@ -293,17 +305,22 @@ class GameState:
         self._require_combat()
         self._tick_cooldowns()
         facts = {"action": "brace", "enemy": self.enemy.name}
-        facts.update(self._enemy_hits(factor=BRACE_FACTOR))
+        if self.answers_intent("brace"):  # a braced golem can't be grabbed
+            facts["answered_enemy_move"] = self.intent
+            facts.update(self._enemy_hits(factor=0))
+        else:
+            facts.update(self._enemy_hits(factor=BRACE_FACTOR))
         return facts
 
     def evade(self) -> dict:
         """Dive for cover: roll 1d20, and on EVADE_TARGET or more dodge the hit."""
         self._require_combat()
         self._tick_cooldowns()
-        check = self._check(EVADE_TARGET)
+        check = self._check(EVADE_TARGET, self.answers_intent("evade"))
         dodged = check["success"]
         facts = {"action": "evade", "enemy": self.enemy.name, "evade_roll": check["roll"],
-                 "dice": check["rolls"], "needed": EVADE_TARGET, "dodged": dodged}
+                 "dice": check["rolls"], "needed": EVADE_TARGET, "dodged": dodged,
+                 "answered_enemy_move": self.intent if check["answered"] else None}
         facts.update(self._enemy_hits(factor=0 if dodged else 1))
         return facts
 
@@ -344,11 +361,12 @@ class GameState:
             difficulty = minimum  # unknown or too-easy difficulty gets clamped up
         dc = DIFFICULTY_CLASSES[difficulty]
         self._tick_cooldowns()
-        check = self._check(dc)
+        check = self._check(dc, self.answers_intent("improvise"))
         roll, success = check["roll"], check["success"]
         facts = {"action": "improvise", "enemy": self.enemy.name, "effect": effect,
                  "effect_description": what, "difficulty": difficulty, "needed": dc,
-                 "check_roll": roll, "dice": check["rolls"], "success": success}
+                 "check_roll": roll, "dice": check["rolls"], "success": success,
+                 "answered_enemy_move": self.intent if check["answered"] else None}
         if success and effect == "hazard":
             self.enemy_hp = max(0, self.enemy_hp - HAZARD_DAMAGE)
             facts.update(damage_dealt=HAZARD_DAMAGE, enemy_hp_left=self.enemy_hp)
@@ -368,7 +386,8 @@ class GameState:
             raise ValueError("You're already toe to toe with it.")
         self._tick_cooldowns()
         self.far = False
-        facts = {"action": "close_in", "enemy": self.enemy.name, "range": "near", "damage_taken": 0}
+        facts = {"action": "close_in", "enemy": self.enemy.name, "range": "near", "damage_taken": 0,
+                 **self._next_intent()}
         if weapon:
             facts["wanted_to_swing"] = weapon  # the melee attack that needed the charge
         return facts
@@ -379,9 +398,10 @@ class GameState:
         if self.far:
             raise ValueError("You're already out of its reach.")
         self._tick_cooldowns()
-        check = self._check(BACK_OFF_TARGET)
+        check = self._check(BACK_OFF_TARGET, self.answers_intent("back_off"))
         facts = {"action": "back_off", "enemy": self.enemy.name, "back_off_roll": check["roll"],
-                 "dice": check["rolls"], "needed": BACK_OFF_TARGET, "escaped": check["success"]}
+                 "dice": check["rolls"], "needed": BACK_OFF_TARGET, "escaped": check["success"],
+                 "answered_enemy_move": self.intent if check["answered"] else None}
         if check["success"]:
             self.far = True
             facts.update(range="far", damage_taken=0, player_hp_left=self.hp, player_dead=False)
@@ -390,17 +410,27 @@ class GameState:
             facts.update(self._enemy_hits())
         return facts
 
-    def _check(self, target: int) -> dict:
+    def answers_intent(self, move: str) -> bool:
+        """True if this move is the right answer to the enemy's telegraphed move."""
+        return not self.far and move in ENEMY_INTENTS[self.intent][2]
+
+    def _next_intent(self) -> dict:
+        """Pick (and announce) the enemy's next move."""
+        names = list(ENEMY_INTENTS)
+        self.intent = random.choices(names, weights=[ENEMY_INTENTS[n][3] for n in names])[0]
+        return {"enemy_next": f"The {self.enemy.name} {ENEMY_INTENTS[self.intent][0]}"}
+
+    def _check(self, target: int, answered: bool = False) -> dict:
         """Roll a d20 check, D&D style: with advantage (2d20, keep the higher) after a failure.
 
         Advantage is used up by the next check and never stacks; failing that
         check earns it again for the one after.
         """
-        rolls = [random.randint(1, CHECK_DIE) for _ in range(2 if self.advantage else 1)]
+        rolls = [random.randint(1, CHECK_DIE) for _ in range(2 if self.advantage or answered else 1)]
         roll = max(rolls)
         success = roll >= target
         self.advantage = not success
-        return {"roll": roll, "rolls": rolls, "success": success}
+        return {"roll": roll, "rolls": rolls, "success": success, "answered": answered}
 
     def _check_kill(self, facts: dict) -> bool:
         """If the enemy just hit 0 HP, award EXP, drop salvage, add the facts."""
@@ -427,8 +457,9 @@ class GameState:
         if self.far:
             self.far = False
             return {"enemy_advanced": True, "range": "near", "damage_taken": 0,
-                    "player_hp_left": self.hp, "player_dead": False}
-        facts = {}
+                    "player_hp_left": self.hp, "player_dead": False, **self._next_intent()}
+        factor *= ENEMY_INTENTS[self.intent][1]  # e.g. a heavy blow hits 1.5x
+        facts = {"enemy_move": self.intent}
         for miss_effect in ("stagger", "blind"):
             if self.enemy_effects.get(miss_effect, 0) > 0:
                 self._use_effect(miss_effect)
@@ -443,6 +474,8 @@ class GameState:
         taken = round(enemy_roll * factor)
         self.hp = max(0, self.hp - taken)
         facts.update(enemy_roll=enemy_roll, damage_taken=taken, player_hp_left=self.hp, player_dead=self.is_dead)
+        if not self.is_dead:
+            facts.update(self._next_intent())
         return facts
 
     def _use_effect(self, name: str) -> None:
@@ -510,6 +543,7 @@ class GameState:
         repaired = self.hp - hp_before
         ambush = {}
         if self.location.ambush:  # it strikes first, before you can act
+            self.intent = "strike"
             ambush = {"ambush": True, **self._enemy_hits()}
         return {**ambush,
             "action": "advance",

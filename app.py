@@ -13,7 +13,7 @@ import streamlit as st
 import dice
 import narrator
 from engine import (PLAYER_DIE, BACK_OFF_TARGET, ENEMY_HIT_MAX, ENEMY_HIT_MIN, EVADE_TARGET, EXP_PER_LEVEL, INSPECT_TARGET, FISTS, MAX_HP, SLOTS,
-                    WEAK_POINT_MULTIPLIER, IMPROVISE_EFFECTS, GameState)
+                    WEAK_POINT_MULTIPLIER, IMPROVISE_EFFECTS, ENEMY_INTENTS, GameState)
 
 st.set_page_config(page_title="Scrapforged", page_icon="⚙️", layout="wide")
 
@@ -359,6 +359,11 @@ with st.container(key="enemy_panel"):
         if game.in_combat:
             st.markdown("**Range:** 🏹 Far, only ranged weapons reach" if game.far
                         else "**Range:** ⚔️ Near, melee range")
+            if not game.far:  # the telegraph: what it's about to do
+                tell_text, factor, answers, _ = ENEMY_INTENTS[game.intent]
+                st.markdown(f"**Next move:** it {tell_text}")
+                if answers:
+                    st.caption("Answer it with the right move for a bonus.")
         if game.enemy_hp == 0:
             st.caption("Destroyed")
         if game.enemy_effects:

@@ -37,6 +37,15 @@ Each turn in a fight, the player picks one action. The enemy then hits back for 
 | Close in | From Far, charge to melee range. The enemy is closing in too, so nobody is hit | none |
 | Back off | From Near, break away to Far. On 10+ on a d20, the enemy's strike misses | Back-off roll (d20) |
 
+**Telegraphed enemy moves.** At Near range the enemy shows its next move in the enemy panel and at the end of the narration, so the player can react. Answering it with the right move pays off:
+
+| Enemy move | Effect | Good answer | Payoff |
+| --- | --- | --- | --- |
+| Strike | a normal hit | none | none |
+| Heavy blow | hits for 1.5x | evade or back off | advantage on that d20 |
+| Leg sweep | a normal hit | evade or an improvised trick ("I leap over it") | advantage on that d20 |
+| Grab | a normal hit | brace | no damage at all |
+
 **Range and ambushes.** Every fight has a range: **Far** or **Near**. Normal fights start Far: only ranged weapons can hit, and the enemy spends its turn closing in instead of attacking, after which the fight is Near. A melee attack typed at Far becomes a charge (Close in). Backing off returns you to Far, so a ranged weapon gets another free shot. Some fights are **ambushes** (the Cathedral of Chains): the enemy drops on you, the fight starts Near and it strikes first. The enemy panel shows the range and flags ambushes. Each enemy strike rolls 10 to 20 on its own die, so every damage number on screen has a visible roll.
 | Improvise | Any creative stunt you type, like "I throw ash in its eyes" (see below) | Check roll (d20) |
 
