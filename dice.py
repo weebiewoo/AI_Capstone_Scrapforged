@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import streamlit.components.v1 as components
 
-from engine import CHECK_DIE, PLAYER_DIE
+from engine import CHECK_DIE, PLAYER_DIE, WEAK_POINT_MULTIPLIER
 
 
 def roll_from_facts(facts: dict) -> dict | None:
@@ -18,7 +18,7 @@ def roll_from_facts(facts: dict) -> dict | None:
         roll = facts["player_roll"]
         bonus = facts.get("weak_point_bonus", 0)
         base = facts["damage_dealt"] - roll - bonus
-        detail = f"{base} + {roll}" + (f" + {bonus} weak point" if bonus else "")
+        detail = f"({base} + {roll}) × {WEAK_POINT_MULTIPLIER} weak point" if bonus else f"{base} + {roll}"
         return {"label": "Damage roll", "value": roll, "sides": PLAYER_DIE,
                 "result": f"{detail} = {facts['damage_dealt']} damage", "colour": "#ff9800"}
     if action == "evade":

@@ -28,7 +28,7 @@ BRACE_FACTOR = 0.5  # bracing halves the enemy's next hit
 CHECK_DIE = 20  # success/fail checks (evasion, perception) roll a d20, TTRPG-style
 EVADE_TARGET = 10  # evading needs 1d20 >= this to dodge the hit completely (55%)
 INSPECT_TARGET = 10  # perception roll: 1d20 >= this reveals a weak point (55%)
-WEAK_POINT_BONUS = 8  # extra damage on the next attack after a weak point is found
+WEAK_POINT_MULTIPLIER = 1.5  # the next attack after a weak point is found does 1.5x damage
 REPAIR_ON_ADVANCE = 22  # field repairs between locations (capped at MAX_HP)
 
 # --- Improvised actions: the AI is the DM, this table is the rulebook -------
@@ -39,7 +39,7 @@ IMPROVISE_EFFECTS = {
     # name: (what it does, minimum difficulty so strong effects can't be cheap)
     "blind": ("the enemy misses this attack and its next two", "normal"),
     "stagger": ("the enemy misses this attack and its next three", "hard"),
-    "weak_point": (f"+{WEAK_POINT_BONUS} damage on your next attack", "easy"),
+    "weak_point": (f"{WEAK_POINT_MULTIPLIER}x damage on your next attack", "easy"),
     "disarm": ("the enemy hits for half damage this turn and the next 4", "normal"),
     "hazard": ("the surroundings crash down on the enemy for 25 damage", "normal"),
 }
@@ -205,9 +205,11 @@ class GameState:
             raise ValueError(f"The {weapon.name} is still recharging ({turns} more turn{'s' if turns > 1 else ''}).")
 
         roll = random.randint(1, PLAYER_DIE)
-        bonus = WEAK_POINT_BONUS if self.weak_point else 0
+        normal = weapon.damage + self.level_bonus + roll
+        # Weak point: 1.5x the whole hit, rounded half up (11 -> 17, not 16).
+        dealt = int(normal * WEAK_POINT_MULTIPLIER + 0.5) if self.weak_point else normal
+        bonus = dealt - normal  # the extra damage the weak point added
         self.weak_point = False
-        dealt = weapon.damage + self.level_bonus + bonus + roll
         self.enemy_hp = max(0, self.enemy_hp - dealt)
         facts = {
             "action": "attack",
@@ -281,7 +283,7 @@ class GameState:
         self.weak_point = self.weak_point or found
         facts = {"action": "inspect", "enemy": self.enemy.name, "perception_roll": roll,
                  "needed": INSPECT_TARGET, "weak_point_found": found,
-                 "next_attack_bonus": WEAK_POINT_BONUS if found else 0}
+                 "next_attack_multiplier": WEAK_POINT_MULTIPLIER if found else 1}
         facts.update(self._enemy_hits())
         return facts
 

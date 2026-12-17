@@ -29,7 +29,7 @@ Each turn in a fight, the player picks one action. The enemy then hits back for 
 | Action | Effect | Dice |
 | --- | --- | --- |
 | Attack | Fire one weapon: its damage + level bonus + 1d6 | Damage roll (d6) |
-| Inspect | Look for a weak point. On 10+ on a d20, the next attack gets +8 damage | Perception roll (d20) |
+| Inspect | Look for a weak point. On 10+ on a d20, the next attack does 1.5x damage | Perception roll (d20) |
 | Brace | Take half damage this turn | none |
 | Evade | Dive for cover. On 10+ on a d20, the enemy's hit misses completely | Evasion roll (d20) |
 | Dodge & counter | Evade, and only if the dodge works, strike back at once with a weapon | Evasion roll (d20), then damage roll (d6) |
@@ -43,7 +43,7 @@ Each turn in a fight, the player picks one action. The enemy then hits back for 
 | Stagger | The enemy misses this attack and its next three | "I ram the cart into its legs so it topples" | hard (16+) |
 | Disarm | The enemy hits for half damage this turn and the next 4 | "I wrap a chain around its sword arm" | normal (12+) |
 | Hazard | The surroundings hit the enemy for 25 damage | "I kick the burning tower so it collapses on it" | normal (12+) |
-| Weak point | +8 damage on your next attack | "I pry a plate loose with my fingers" | easy (8+) |
+| Weak point | 1.5x damage on your next attack | "I pry a plate loose with my fingers" | easy (8+) |
 
 Difficulties are easy 8+, normal 12+ and hard 16+ on a d20. A failed stunt does nothing and the enemy still hits, so tricks are a gamble: worth it when your big weapon is recharging or you need a breather, but spamming them loses to plain attacking. Active effects show under **Conditions** in the enemy panel.
 

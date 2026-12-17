@@ -13,7 +13,7 @@ import streamlit as st
 import dice
 import narrator
 from engine import (PLAYER_DIE, ENEMY_HIT_MAX, ENEMY_HIT_MIN, EVADE_TARGET, EXP_PER_LEVEL, INSPECT_TARGET, FISTS, MAX_HP, SLOTS,
-                    WEAK_POINT_BONUS, IMPROVISE_EFFECTS, GameState)
+                    WEAK_POINT_MULTIPLIER, IMPROVISE_EFFECTS, GameState)
 
 st.set_page_config(page_title="Scrapforged", page_icon="⚙️", layout="wide")
 
@@ -245,7 +245,7 @@ if show_player:
         st.progress(exp_into_level / EXP_PER_LEVEL,
                     text=f"Level {game.level}  ·  EXP {exp_into_level} / {EXP_PER_LEVEL}")
         if game.weak_point:
-            st.caption(f"Weak point spotted: +{WEAK_POINT_BONUS} damage on your next attack")
+            st.caption(f"Weak point spotted: {WEAK_POINT_MULTIPLIER}x damage on your next attack")
         if game.level_bonus:
             st.caption(f"Level bonus: +{game.level_bonus} damage on every attack")
 
@@ -343,7 +343,7 @@ elif show_quick:
                 if st.button(f"⚔️ {weapon.name}", key=f"atk_{slot}", help=f"{weapon.damage} damage + 1d{PLAYER_DIE}"):
                     act(f"I attack with my {weapon.name}!", game.attack, slot)
                     st.rerun()
-            if st.button("🔍 Inspect", help=f"Perception roll: on {INSPECT_TARGET}+, +{WEAK_POINT_BONUS} damage next attack"):
+            if st.button("🔍 Inspect", help=f"Perception roll: on {INSPECT_TARGET}+, {WEAK_POINT_MULTIPLIER}x damage on the next attack"):
                 act("I look for a weak point.", game.inspect)
                 st.rerun()
             if st.button("🛡️ Brace", help="Take half damage this turn"):
