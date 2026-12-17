@@ -228,6 +228,30 @@ class GameState:
             "is_boss": self.is_boss,
         }
 
+    def situation(self) -> str:
+        """One-line summary of the current moment, for the AI to read."""
+        if self.is_dead:
+            return "The player's golem has been destroyed."
+        if self.victory:
+            return "The boss is destroyed and the realm is free."
+        if self.in_combat:
+            return (f"At {self.location.name}, fighting the {self.enemy.name} "
+                    f"(enemy HP {self.enemy_hp}, player HP {self.hp}).")
+        if self.pending_salvage:
+            w = self.pending_salvage
+            return (f"The enemy is destroyed. Salvage on the ground: {w.name} "
+                    f"(+{w.damage} damage, fits a {w.kind} slot). Equip it or scrap it.")
+        return f"{self.location.name} is clear. The road onward is open."
+
+    def pick_slot(self, side: str = "any") -> str:
+        """Choose the slot for the pending salvage: the named side, else a free one."""
+        weapon = self._require_salvage()
+        options = [s for s in SLOTS if weapon.fits(s)]
+        if side in ("left", "right"):
+            return f"{side}_{weapon.kind}"
+        free = [s for s in options if self.loadout[s] is None]
+        return (free or options)[0]
+
     def _require_salvage(self) -> Weapon:
         """Return the pending salvage, or raise if there is none."""
         if self.pending_salvage is None:

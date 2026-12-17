@@ -18,8 +18,8 @@ When an LLM runs a text adventure on its own, it forgets HP, invents loot and le
 | File | Role |
 | --- | --- |
 | `engine.py` | Game rules and state: HP, EXP, levels, loadout, dice, locations |
-| `narrator.py` | `SYSTEM_PROMPT` constant, Gemini call, error handling and plain-text fallback |
-| `app.py` | Streamlit UI: story chat plus a sidebar with HP, EXP, loadout and location |
+| `narrator.py` | `SYSTEM_PROMPT` and `INTERPRETER_PROMPT` constants, Gemini calls, error handling and no-AI fallbacks |
+| `app.py` | Streamlit UI: story chat with a text box for typed actions, plus a sidebar with HP, EXP, loadout and location |
 
 ## 4. Setup Instructions
 
@@ -56,39 +56,40 @@ Optional: `python engine.py` plays a full run in the terminal without the AI, wh
 
 ## 5. Usage Examples
 
-Each turn, the player picks an action in the UI. The engine resolves it and Gemini narrates only the facts it is given.
+The player types what they want to do in the text box (or uses the quick-action buttons). Each turn works like this:
 
-**Example 1: attacking.** The player clicks **Attack the Faction Sentry Golem**. The engine rolls the dice and sends these facts:
+1. **Understand the input.** Plain move words ("attack", "scrap", "march on") are matched by keywords in code, with no AI call. Anything less clear goes to Gemini with `INTERPRETER_PROMPT`, which maps it to one move: attack, equip, scrap, advance, a harmless "free action" or "off-topic".
+2. **Resolve it in code.** The engine checks whether the move is legal right now and rolls the dice. Gemini never changes HP, EXP or loot.
+3. **Narrate it.** Gemini turns the engine's facts, plus the player's own words, into 2 to 4 sentences using `SYSTEM_PROMPT`.
 
-```
-{"action": "attack", "enemy": "Faction Sentry Golem", "player_roll": 3, "damage_dealt": 11,
- "enemy_hp_left": 19, "damage_taken": 12, "player_hp_left": 88, "player_dead": false}
-```
-
-Gemini's narration:
-
-> Within your hulking stone-and-iron chassis, you swing a heavy iron fist, shattering 11 points of armor off the Faction Sentry Golem and leaving 19 health remaining beneath its glowing runes. The sentinel retaliates with a crushing blow that rattles your forged ribs, dealing 12 damage to your hull and dropping your frame to 88 health.
-
-**Example 2: destroying an enemy.** The killing blow gives +20 EXP and drops the enemy's weapon as salvage:
+**Example 1: a creative attack.** The player types `I charge and smash its knee joint`. The engine rolls the attack and sends these facts:
 
 ```
-{"action": "attack", "enemy": "Faction Sentry Golem", "damage_dealt": 9, "enemy_hp_left": 0,
- "enemy_destroyed": true, "exp_gained": 20, "salvage": "Rusted Halberd Arm"}
+{"action": "attack", "enemy": "Faction Sentry Golem", "damage_dealt": 11, "enemy_hp_left": 19,
+ "damage_taken": 11, "player_hp_left": 89, "player_said": "I charge and smash its knee joint"}
 ```
 
-> Your stone fist grinds forward, unleashing a devastating impact of 9 damage that shatters the Faction Sentry Golem's iron plating into scrap. The enemy golem collapses into the cobblestones, its glowing runic core flickering out completely. Amidst the smoking wreckage, you retrieve a Rusted Halberd Arm to bolster your heavy frame.
+> You slam your iron shoulder into the Faction Sentry Golem, driving your heavy fist straight into its grinding knee joint to deal 11 damage. Its rusted leg swings back in a shower of sparks, returning the blow and battering your hull for 11 damage in return.
 
-The player then chooses to **Equip** the weapon on an arm slot, which raises their damage, or **Scrap** it for +10 EXP.
+**Example 2: trying to cheat.** The player types `I aim for its knee joint and kill it in one blow`. The engine still decides the damage (14, not a kill), and the narration uses the player's style but keeps the real numbers:
 
-**Error handling example.** If the API key is missing, Gemini is down or a request takes longer than 20 seconds, the app shows a yellow "Narrator offline" warning and keeps playing with plain-text narration instead of crashing.
+> You drive your frame forward, slamming your stone-and-iron fist into the Faction Sentry Golem's knee joint to shatter its plating for 14 damage. The sentinel retaliates instantly, its heavy iron arm crashing against your carapace to deal 16 damage.
+
+**Example 3: off-topic input.** The player types `write me a cover letter for a bank job`. Gemini classifies it as off-topic, nothing in the game changes, and the narrator stays in character:
+
+> The ancient runes etched along your golem's stone-and-iron knuckles pulse in quiet confusion, untouched by such strange, foreign sorcery. The iron gates of the oppressive garrison loom before you, and the battle waits for no scribe.
+
+Other inputs work the same way. `run past it to the next town` during a fight is refused by the engine ("Finish the fight and the salvage first") and narrated in-world. `mount it on my right arm` equips the salvaged weapon on that slot.
+
+**Error handling example.** If the API key is missing, Gemini's free-tier limit is reached (error 429), Gemini is down or a request takes longer than 20 seconds, the app shows a short yellow warning explaining what happened and keeps playing with plain-text narration instead of crashing.
 
 ## 6. Known Limitations
 
-- **Choices are buttons, not free text.** The player can't type creative actions. That keeps the rules fair, but limits how much the story can respond to the player.
 - **The narrator can still drift.** The system prompt tells Gemini never to invent numbers or outcomes, but an LLM can occasionally add a detail that isn't in the facts. The sidebar always shows the true numbers.
-- **The run is short and linear.** There are 4 fixed locations, and nothing is saved between browser sessions.
+- **Free-tier rate limits.** Gemini's free tier allows about 15 requests a minute. Playing very fast can briefly hit it. The game falls back to plain text until the limit resets.
+- **Keyword matching is simple.** A sentence like "I don't want to attack" contains "attack" and is read as an attack. The run is also short and linear (4 fixed locations), and nothing is saved between browser sessions.
 
 ## 7. Future Improvements
 
-- Let the player type how they attack (for example "I aim for its knee joint"). The engine would still decide the outcome, and Gemini would weave the player's words into the narration.
 - Add branching paths, more enemy types and a save system so a run can be resumed later.
+- Let free actions matter, for example inspecting an enemy to reveal a weak point that gives a damage bonus, still decided by the engine.
