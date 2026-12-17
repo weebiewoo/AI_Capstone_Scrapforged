@@ -1,4 +1,4 @@
-﻿"""Scrapforged game engine.
+"""Scrapforged game engine.
 
 The CODE owns every number in the game (HP, EXP, loadout, dice).
 The AI narrator never changes state; it only describes the facts this
