@@ -141,7 +141,7 @@ def run_turn(game: GameState, moves: list[dict], text: str) -> dict:
     facts = safe_move(game, first, text)
     facts["skipped_move"] = {
         "move": second["action"],
-        "reason": "One action per turn. Only evade, inspect or brace can set up a counter-attack.",
+        "reason": "There was no opening for a second move this turn."  # vague on purpose: combos are for players to discover,
     }
     return facts
 
@@ -351,14 +351,6 @@ elif show_quick:
                 st.rerun()
             if st.button("💨 Evade", help=f"Evasion roll: on {EVADE_TARGET}+, dodge the hit completely"):
                 act("I dive for cover.", game.evade)
-                st.rerun()
-            if st.button("💨⚔️ Dodge & counter",
-                         help=f"Evasion roll: on {EVADE_TARGET}+, dodge AND strike back with your best ready weapon. On a miss, no counter."):
-                act("I dodge and counter!", game.reaction_combo, "evade")
-                st.rerun()
-            if st.button("🛡️⚔️ Block & counter",
-                         help="No roll: take half damage, then strike back at half damage with your best ready weapon."):
-                act("I block and counter!", game.reaction_combo, "brace")
                 st.rerun()
     elif game.pending_salvage:
         weapon = game.pending_salvage
