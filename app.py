@@ -77,7 +77,7 @@ def act(player_line: str, action, *args, player_said: str | None = None) -> None
     except ValueError as exc:  # an illegal move; the engine has the final say
         facts = {"action": "blocked", "reason": str(exc)}
     except Exception:  # a bug should never crash the game: show it as a fumble
-        st.session_state.warning = "Something went wrong with that move, so nothing happened. Try again."
+        st.session_state.note = "Something went wrong with that move, so nothing happened. Try again."
         facts = {"action": "free_action", "situation": st.session_state.game.situation()}
     if player_said:
         facts["player_said"] = player_said
@@ -170,13 +170,14 @@ def handle_typed(text: str) -> None:
         except narrator.NarratorError as exc:
             # Gemini is down or rate-limited: fall back to best-effort keywords,
             # so typed moves still work. Only truly unclear text becomes flavour.
-            st.session_state.warning = str(exc)
+            # Only the "understand the input" call failed; narration may still work.
+            st.session_state.note = f"Couldn't ask Gemini what you meant, so simple keyword matching read your move. ({exc})"
             moves = narrator.match_keywords(text, strict=False) or [{"action": "free_action"}]
 
     try:
         facts = run_turn(game, moves, text)
     except Exception:  # a bug should never crash the game: show it as a fumble
-        st.session_state.warning = "Something went wrong with that move, so nothing happened. Try again."
+        st.session_state.note = "Something went wrong with that move, so nothing happened. Try again."
         facts = {"action": "free_action", "situation": game.situation()}
     facts["player_said"] = text
     tell(None, facts)  # the player's line is already in the story (see queue_turn)
@@ -352,6 +353,8 @@ for role, text, *extra in st.session_state.story:  # extra = number colours, if 
         st.markdown(highlight(text, marks))
 pending = st.session_state.pop("pending", None)
 if pending is not None:  # a turn was just submitted: its line is drawn above
+    st.session_state.warning = None  # messages describe THIS turn only
+    st.session_state.note = None
     with st.chat_message("assistant", avatar="📜"):
         with st.spinner("The runes flicker as your golem's will takes shape..."):
             pending()
@@ -361,8 +364,10 @@ if st.session_state.get("last_rolls"):
     st.session_state.shown_roll_id = st.session_state.roll_id
     for i, roll in enumerate(st.session_state.last_rolls):  # combos roll one die per step
         dice.show_dice(roll, f"{st.session_state.roll_id}-{i}", animate=new_roll, delay_ms=i * 1100)
-if st.session_state.warning:
-    st.warning(f"AI offline, using the simple fallback. ({st.session_state.warning})")
+if st.session_state.warning:  # set only when the narration itself fell back
+    st.warning(f"AI narration offline, using the simple fallback. ({st.session_state.warning})")
+if st.session_state.get("note"):
+    st.caption(f"ℹ️ {st.session_state.note}")
 
 # --- Input: type what you want to do (the main way to play) --------------
 game_over = game.is_dead or game.victory
@@ -372,7 +377,6 @@ typed = st.chat_input(
     disabled=game_over,
 )
 if typed and narrator.clean_input(typed):
-    st.session_state.warning = None
     queue_turn(narrator.clean_input(typed), lambda: handle_typed(typed))
 
 # --- Quick actions: buttons for the moves the engine allows right now ----
