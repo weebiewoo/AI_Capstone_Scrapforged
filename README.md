@@ -23,6 +23,15 @@ When an LLM runs a text adventure on its own, it forgets HP, invents loot and le
 
 ## 4. Setup Instructions
 
+### Quick setup on Windows
+
+1. Clone the repository (see step 1 below) and open the folder.
+2. Double-click **`setup.bat`**. It creates the Python 3.11 virtual environment, installs the dependencies and creates a `.env` file from `.env.example`.
+3. Open `.env` and replace the placeholder with your Gemini API key. You can get a free key at [Google AI Studio](https://aistudio.google.com/apikey).
+4. Double-click **`run.bat`** to start the game in your browser.
+
+### Manual setup (any OS)
+
 1. Clone the repository:
    ```
    git clone https://github.com/weebiewoo/AI_Capstone_Scrapforged.git
