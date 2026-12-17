@@ -83,7 +83,7 @@ Moves:
   the weapon the player names (match it against the Weapons list in the
   situation), "fists" for punching, or "any" if they don't say.
 - "inspect": study or scan the enemy for weaknesses, look for an opening.
-- "brace": block, guard, shield yourself, hold your ground.
+- "brace": block, guard, parry, deflect, shield yourself, hold your ground.
 - "evade": dodge, take cover, duck, hide behind something, roll away.
 - "equip": mount, attach or keep the salvaged weapon. Set "slot" if the player
   names a slot or side; otherwise "slot" is "any".
@@ -225,7 +225,7 @@ MOVE_WORDS = {
     "advance": ("advance", "march", "onward", "next", "leave", "travel", "go"),
     "inspect": ("inspect", "examine", "scan", "study", "search"),
     "evade": ("evade", "dodge", "cover", "duck", "hide", "sidestep"),
-    "brace": ("brace", "block", "defend", "guard", "shield", "parry"),
+    "brace": ("brace", "block", "defend", "guard", "shield", "parry", "deflect"),
     "attack": ("attack", "hit", "strike", "punch", "smash", "fight", "shoot",
                "kill", "slash", "stab", "crush", "charge", "swing", "fire",
                "counter", "riposte"),

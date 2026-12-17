@@ -76,6 +76,9 @@ def act(player_line: str, action, *args, player_said: str | None = None) -> None
         facts = action(*args)
     except ValueError as exc:  # an illegal move; the engine has the final say
         facts = {"action": "blocked", "reason": str(exc)}
+    except Exception:  # a bug should never crash the game: show it as a fumble
+        st.session_state.warning = "Something went wrong with that move, so nothing happened. Try again."
+        facts = {"action": "free_action", "situation": st.session_state.game.situation()}
     if player_said:
         facts["player_said"] = player_said
     tell(player_line, facts)
@@ -133,7 +136,10 @@ def run_turn(game: GameState, moves: list[dict], text: str) -> dict:
     if first["action"] in ("evade", "inspect", "brace") and second["action"] == "attack" and game.in_combat:
         slot = second.get("slot", "any")
         slot = game.find_slot(text) if slot == "any" else slot
-        return game.reaction_combo(first["action"], "best" if slot == "any" else slot)
+        try:
+            return game.reaction_combo(first["action"], "best" if slot == "any" else slot)
+        except ValueError as exc:
+            return {"action": "blocked", "reason": str(exc)}
     # Two non-combat moves ("scrap it and march on") simply happen in order.
     if first["action"] in NON_COMBAT and second["action"] in NON_COMBAT:
         return {"action": "combo", "steps": [safe_move(game, first, text), safe_move(game, second, text)]}
@@ -164,7 +170,11 @@ def handle_typed(text: str) -> None:
             st.session_state.warning = str(exc)
             moves = narrator.match_keywords(text, strict=False) or [{"action": "free_action"}]
 
-    facts = run_turn(game, moves, text)
+    try:
+        facts = run_turn(game, moves, text)
+    except Exception:  # a bug should never crash the game: show it as a fumble
+        st.session_state.warning = "Something went wrong with that move, so nothing happened. Try again."
+        facts = {"action": "free_action", "situation": game.situation()}
     facts["player_said"] = text
     tell(text, facts)
 
@@ -209,6 +219,12 @@ def add_side_panel_css(left: bool, right: bool) -> None:
 
 if "game" not in st.session_state:
     new_game()
+elif not isinstance(st.session_state.game, GameState):
+    # The code was updated while this tab was open: the saved game still uses the
+    # OLD class (old rules). Move its data onto the new class instead of crashing.
+    fresh = GameState()
+    fresh.__dict__.update(st.session_state.game.__dict__)
+    st.session_state.game = fresh
 game: GameState = st.session_state.game
 
 # --- Header with panel toggles --------------------------------------------
