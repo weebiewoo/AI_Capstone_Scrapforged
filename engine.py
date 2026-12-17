@@ -126,6 +126,7 @@ class GameState:
     # Turns left before each slot can fire again (0 = ready).
     cooldowns: dict[str, int] = field(default_factory=lambda: {slot: 0 for slot in SLOTS})
     weak_point: bool = False  # set by a successful inspect, used by the next attack
+    advantage: bool = False  # after a failed d20 check, the next one rolls 2d20, keeps the higher
     free_inspect: bool = True  # the first inspect each fight is a free action
     # Status effects on the enemy from improvised actions: name -> attacks left.
     enemy_effects: dict[str, int] = field(default_factory=dict)
@@ -285,10 +286,10 @@ class GameState:
         """Dive for cover: roll 1d20, and on EVADE_TARGET or more dodge the hit."""
         self._require_combat()
         self._tick_cooldowns()
-        roll = random.randint(1, CHECK_DIE)
-        dodged = roll >= EVADE_TARGET
-        facts = {"action": "evade", "enemy": self.enemy.name, "evade_roll": roll,
-                 "needed": EVADE_TARGET, "dodged": dodged}
+        check = self._check(EVADE_TARGET)
+        dodged = check["success"]
+        facts = {"action": "evade", "enemy": self.enemy.name, "evade_roll": check["roll"],
+                 "dice": check["rolls"], "needed": EVADE_TARGET, "dodged": dodged}
         facts.update(self._enemy_hits(factor=0 if dodged else 1))
         return facts
 
@@ -303,10 +304,10 @@ class GameState:
         self.free_inspect = False
         if not free:
             self._tick_cooldowns()
-        roll = random.randint(1, CHECK_DIE)
-        found = roll >= INSPECT_TARGET
+        check = self._check(INSPECT_TARGET)
+        roll, found = check["roll"], check["success"]
         self.weak_point = self.weak_point or found
-        facts = {"action": "inspect", "enemy": self.enemy.name, "perception_roll": roll,
+        facts = {"action": "inspect", "enemy": self.enemy.name, "perception_roll": roll, "dice": check["rolls"],
                  "needed": INSPECT_TARGET, "weak_point_found": found,
                  "next_attack_multiplier": WEAK_POINT_MULTIPLIER if found else 1}
         if free:
@@ -329,11 +330,11 @@ class GameState:
             difficulty = minimum  # unknown or too-easy difficulty gets clamped up
         dc = DIFFICULTY_CLASSES[difficulty]
         self._tick_cooldowns()
-        roll = random.randint(1, CHECK_DIE)
-        success = roll >= dc
+        check = self._check(dc)
+        roll, success = check["roll"], check["success"]
         facts = {"action": "improvise", "enemy": self.enemy.name, "effect": effect,
                  "effect_description": what, "difficulty": difficulty, "needed": dc,
-                 "check_roll": roll, "success": success}
+                 "check_roll": roll, "dice": check["rolls"], "success": success}
         if success and effect == "hazard":
             self.enemy_hp = max(0, self.enemy_hp - HAZARD_DAMAGE)
             facts.update(damage_dealt=HAZARD_DAMAGE, enemy_hp_left=self.enemy_hp)
@@ -345,6 +346,18 @@ class GameState:
             self.enemy_effects[effect] = EFFECT_TURNS[effect]  # covers this turn's hit too
         facts.update(self._enemy_hits())
         return facts
+
+    def _check(self, target: int) -> dict:
+        """Roll a d20 check, D&D style: with advantage (2d20, keep the higher) after a failure.
+
+        Advantage is used up by the next check and never stacks; failing that
+        check earns it again for the one after.
+        """
+        rolls = [random.randint(1, CHECK_DIE) for _ in range(2 if self.advantage else 1)]
+        roll = max(rolls)
+        success = roll >= target
+        self.advantage = not success
+        return {"roll": roll, "rolls": rolls, "success": success}
 
     def _check_kill(self, facts: dict) -> bool:
         """If the enemy just hit 0 HP, award EXP, drop salvage, add the facts."""

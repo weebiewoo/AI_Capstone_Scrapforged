@@ -48,6 +48,8 @@ Each turn in a fight, the player picks one action. The enemy then hits back for 
 
 Difficulties are easy 8+, normal 12+ and hard 16+ on a d20. A failed stunt does nothing and the enemy still hits, so tricks are a gamble: worth it when your big weapon is recharging or you need a breather, but spamming them loses to plain attacking. Active effects show under **Conditions** in the enemy panel.
 
+**Advantage after a failure (D&D style).** After any failed d20 check (evade, inspect, improvised tricks), your next check rolls with advantage: two d20s, keep the higher. It's used up by that check and doesn't stack, but failing again earns it again. The dice animation shows both dice and rings the one that counts, and the golem panel shows "Advantage ready". Damage rolls are not affected.
+
 **Combo turns (hidden mechanic).** There are no buttons or in-game hints for combos: players discover them by typing. One message can hold up to two moves, with TTRPG-style rules:
 - **Evade or Inspect, then attack** ("I dodge and counter!", "find a weak spot and strike"). The second move only happens if the first roll succeeds: a successful dodge or a spotted weak point opens the enemy up for an immediate attack. A failed roll loses the attack.
 - **Brace, then attack** ("I block and counter", "parry and riposte"). No roll needed: you take half damage and always strike back, but only at half damage. It's the safe option, while Dodge & counter is the gamble.

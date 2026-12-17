@@ -294,6 +294,8 @@ with st.container(key="player_panel"):
     if game.in_combat:
         st.caption("🔍 Free inspect: **ready** (once per fight)" if game.free_inspect
                    else "🔍 ~~Free inspect~~ used this fight")
+    if game.advantage:
+        st.caption("🎲🎲 **Advantage ready:** your next d20 check rolls twice and keeps the higher")
     if game.weak_point:
         st.caption(f"Weak point spotted: {WEAK_POINT_MULTIPLIER}x damage on your next attack")
     if game.level_bonus:

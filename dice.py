@@ -11,6 +11,15 @@ import streamlit.components.v1 as components
 from engine import CHECK_DIE, PLAYER_DIE, WEAK_POINT_MULTIPLIER
 
 
+def check_roll(facts: dict, key: str, label: str, result: str, success: bool, fail_colour: str) -> dict:
+    """Describe a d20 check for show_dice, including both dice when it had advantage."""
+    dice = facts.get("dice", [facts[key]])
+    if len(dice) > 1:
+        label += " · advantage, keep the higher"
+    return {"label": label, "value": facts[key], "values": dice, "sides": CHECK_DIE,
+            "result": result, "colour": "#4caf50" if success else fail_colour}
+
+
 def roll_from_facts(facts: dict) -> dict | None:
     """Pick out the dice roll in an engine result, if there is one."""
     action = facts.get("action")
@@ -26,34 +35,39 @@ def roll_from_facts(facts: dict) -> dict | None:
         return {"label": "Damage roll", "value": roll, "sides": PLAYER_DIE,
                 "result": f"{detail} = {facts['damage_dealt']} damage", "colour": "#ff9800"}
     if action == "evade":
-        return {"label": f"Evasion roll (need {facts['needed']}+)", "value": facts["evade_roll"], "sides": CHECK_DIE,
-                "result": "Dodged!" if facts["dodged"] else f"Hit for {facts['damage_taken']}",
-                "colour": "#4caf50" if facts["dodged"] else "#e53935"}
+        return check_roll(facts, "evade_roll", f"Evasion roll (need {facts['needed']}+)",
+                          "Dodged!" if facts["dodged"] else f"Hit for {facts['damage_taken']}",
+                          facts["dodged"], "#e53935")
     if action == "improvise":
-        return {"label": f"{facts['difficulty'].title()} check (need {facts['needed']}+)",
-                "value": facts["check_roll"], "sides": CHECK_DIE,
-                "result": facts["effect_description"].capitalize() + "!" if facts["success"] else "It fails",
-                "colour": "#4caf50" if facts["success"] else "#9e9e9e"}
+        return check_roll(facts, "check_roll", f"{facts['difficulty'].title()} check (need {facts['needed']}+)",
+                          facts["effect_description"].capitalize() + "!" if facts["success"] else "It fails",
+                          facts["success"], "#9e9e9e")
     if action == "inspect":
-        return {"label": f"Perception roll (need {facts['needed']}+)", "value": facts["perception_roll"], "sides": CHECK_DIE,
-                "result": "Weak point found!" if facts["weak_point_found"] else "No opening",
-                "colour": "#4caf50" if facts["weak_point_found"] else "#9e9e9e"}
+        return check_roll(facts, "perception_roll", f"Perception roll (need {facts['needed']}+)",
+                          "Weak point found!" if facts["weak_point_found"] else "No opening",
+                          facts["weak_point_found"], "#9e9e9e")
     return None
 
 
 def show_dice(roll: dict, key, animate: bool = True, delay_ms: int = 0) -> None:
-    """Draw a die that tumbles for a moment (if animate), then lands on the engine's roll.
+    """Draw the dice tumbling for a moment (if animate), then landing on the engine's roll.
 
-    delay_ms lets a combo's second die start rolling after the first one lands.
+    An advantage roll shows two dice; the lower one fades out, the kept one is ringed.
+    delay_ms lets a combo's second roll start after the first one lands.
     """
     sides = roll.get("sides", PLAYER_DIE)
     colour = roll["colour"]  # orange = damage dealt, red = damage taken, green = success
+    values = roll.get("values", [roll["value"]])
+    kept = values.index(roll["value"])
+    dice_html = "".join(
+        f"""<div id="die-{key}-{i}" style="width: 56px; height: 56px; border-radius: 10px; background: #f2f2f2;
+             color: #1f2430; font-size: 30px; font-weight: bold; display: flex; align-items: center;
+             justify-content: center; transition: transform 0.08s, opacity 0.4s, box-shadow 0.4s;">?</div>"""
+        for i in range(len(values)))
     html = f"""
-    <div id="card-{key}" style="font-family: sans-serif; display: flex; align-items: center;
+    <div style="font-family: sans-serif; display: flex; align-items: center;
          gap: 16px; padding: 10px 14px; border-radius: 12px; background: #1f2430; color: #f2f2f2;">
-      <div id="die-{key}" style="width: 56px; height: 56px; border-radius: 10px; background: #f2f2f2;
-           color: #1f2430; font-size: 30px; font-weight: bold; display: flex; align-items: center;
-           justify-content: center; transition: transform 0.08s;">?</div>
+      <div style="display: flex; gap: 8px;">{dice_html}</div>
       <div>
         <div style="font-size: 13px; opacity: 0.75;">{roll['label']} · d{sides}</div>
         <div id="res-{key}" style="font-size: 18px; font-weight: bold; color: {colour};
@@ -61,18 +75,28 @@ def show_dice(roll: dict, key, animate: bool = True, delay_ms: int = 0) -> None:
       </div>
     </div>
     <script>
-      const die = document.getElementById("die-{key}");
+      const values = {values};
+      const kept = {kept};
+      const dice = values.map((_, i) => document.getElementById("die-{key}-" + i));
       const res = document.getElementById("res-{key}");
       let ticks = 0;
       let spin;
       setTimeout(() => {{ spin = setInterval(() => {{
-        die.textContent = 1 + Math.floor(Math.random() * {sides});
-        die.style.transform = "rotate(" + (Math.random() * 40 - 20) + "deg)";
+        dice.forEach(die => {{
+          die.textContent = 1 + Math.floor(Math.random() * {sides});
+          die.style.transform = "rotate(" + (Math.random() * 40 - 20) + "deg)";
+        }});
         if (++ticks >= {12 if animate else 1}) {{
           clearInterval(spin);
-          die.textContent = "{roll['value']}";
-          die.style.transform = "scale(1.2)";
-          setTimeout(() => {{ die.style.transform = "scale(1)"; res.style.opacity = 1; }}, 150);
+          dice.forEach((die, i) => {{ die.textContent = values[i]; die.style.transform = "scale(1.2)"; }});
+          setTimeout(() => {{
+            dice.forEach((die, i) => {{
+              die.style.transform = "scale(1)";
+              if (dice.length > 1 && i !== kept) die.style.opacity = 0.3;  // the dropped die
+              if (dice.length > 1 && i === kept) die.style.boxShadow = "0 0 0 3px {colour}";
+            }});
+            res.style.opacity = 1;
+          }}, 150);
         }}
       }}, {70 if animate else 1}); }}, {delay_ms if animate else 0});
     </script>
