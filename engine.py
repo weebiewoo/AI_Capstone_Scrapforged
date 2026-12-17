@@ -208,6 +208,7 @@ class GameState:
                 exp_gained=EXP_PER_KILL,
                 leveled_up=self.level > level_before,
                 salvage=self.enemy.weapon.name,
+                final_boss=self.is_boss,
             )
             return facts
         facts.update(self._enemy_hits())

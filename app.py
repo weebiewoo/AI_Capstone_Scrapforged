@@ -22,17 +22,20 @@ st.set_page_config(page_title="Scrapforged", page_icon="⚙️", layout="wide")
 NUMBER_COLOURS = {"damage_dealt": "orange", "damage_taken": "red", "hp_repaired": "green"}
 
 
-def number_marks(facts: dict) -> dict[str, str]:
-    """Map each damage or heal number in the facts to its highlight colour."""
-    return {str(facts[k]): colour for k, colour in NUMBER_COLOURS.items() if facts.get(k)}
+def number_marks(facts: dict) -> list[tuple[str, str]]:
+    """List each damage or heal number in the facts with its highlight colour."""
+    return [(str(facts[k]), colour) for k, colour in NUMBER_COLOURS.items() if facts.get(k)]
 
 
-def highlight(text: str, marks: dict[str, str]) -> str:
-    """Colour the marked numbers in a narration line, e.g. 17 -> bold orange 17."""
-    if not marks:
-        return text
-    pattern = r"\b(" + "|".join(re.escape(n) for n in marks) + r")\b"
-    return re.sub(pattern, lambda m: f"**:{marks[m.group(1)]}[{m.group(1)}]**", text)
+def highlight(text: str, marks) -> str:
+    """Colour each marked number once, in order, e.g. 17 -> bold orange 17."""
+    if isinstance(marks, dict):  # stories saved before this change
+        marks = list(marks.items())
+    for number, colour in marks:
+        # First plain occurrence only; skip numbers already wrapped as :colour[..].
+        pattern = rf"(?<![\[\d]){re.escape(number)}(?![\]\d])"
+        text = re.sub(pattern, f"**:{colour}[{number}]**", text, count=1)
+    return text
 
 
 def tell(player_line: str | None, facts: dict) -> None:
@@ -109,9 +112,9 @@ def handle_typed(text: str) -> None:
         if game.pending_salvage is None:
             act(text, game.equip_salvage, "left_arm", player_said=text)  # engine refuses
         else:
-            if slot == "any":
-                slot = game.find_slot(text) if any(w in text.lower() for w in ("left", "right")) else "any"
-            act(text, game.equip_salvage, game.pick_slot(slot if slot != "best" else "any"), player_said=text)
+            if slot == "any":  # use a side word from the text, e.g. "my right arm"
+                slot = next((side for side in ("left", "right") if side in text.lower()), "any")
+            act(text, game.equip_salvage, game.pick_slot(slot), player_said=text)
     elif action == "scrap":
         act(text, game.scrap_salvage, player_said=text)
     elif action == "advance":
@@ -171,6 +174,9 @@ with toggle_col, st.container(horizontal=True, horizontal_alignment="right"):
     show_player = st.toggle("Golem panel", value=True, key="show_player")
     show_enemy = st.toggle("Enemy panel", value=True, key="show_enemy")
     show_quick = st.toggle("Quick actions", value=True, key="show_quick")
+    if not show_player and st.button("Restart run", key="restart_header"):
+        new_game()
+        st.rerun()
 
 # Streamlit only has a LEFT sidebar, so both side panels are ordinary
 # containers pinned to the screen edges with a little CSS. That keeps them
@@ -250,7 +256,9 @@ for role, text, *extra in st.session_state.story:  # extra = number colours, if 
     with st.chat_message(role, avatar="🗿" if role == "user" else "📜"):
         st.markdown(highlight(text, marks))
 if st.session_state.get("last_roll"):
-    dice.show_dice(st.session_state.last_roll, st.session_state.roll_id)
+    new_roll = st.session_state.roll_id != st.session_state.get("shown_roll_id")
+    st.session_state.shown_roll_id = st.session_state.roll_id
+    dice.show_dice(st.session_state.last_roll, st.session_state.roll_id, animate=new_roll)
 if st.session_state.warning:
     st.warning(f"AI offline, using the simple fallback. ({st.session_state.warning})")
 
