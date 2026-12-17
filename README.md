@@ -10,7 +10,7 @@ When an LLM runs a text adventure on its own, it forgets HP, invents loot and le
 
 ## 3. Technology Stack
 
-- **Language:** Python 3.11 (3.10 or later works)
+- **Language:** Python 3.11. The setup uses 3.11 on purpose: some Streamlit dependencies don't ship ready-made packages for the newest Python versions yet, so installs there can fail.
 - **AI API:** Google Gemini API (`gemini-3.5-flash-lite` by default) through the `google-genai` library
 - **UI:** Streamlit
 - **Config:** python-dotenv, which loads the API key from a `.env` file
@@ -82,7 +82,7 @@ Optional: `python engine.py` plays a full run in the terminal without the AI, wh
 
 The player types what they want to do in the text box (or uses the quick-action buttons). Each turn works like this:
 
-1. **Understand the input.** Plain move words ("attack", "take cover", "scrap", "march on") are matched by keywords in code, with no AI call. Anything less clear goes to Gemini with `INTERPRETER_PROMPT`, which maps it to one move: attack (with a chosen weapon), inspect, brace, evade, equip, scrap, advance, a harmless "free action" or "off-topic".
+1. **Understand the input.** Short commands of up to 3 words that name one kind of move ("attack", "take cover", "scrap it", "march on") are matched by keywords in code, with no AI call. Anything longer or mixed goes to Gemini with `INTERPRETER_PROMPT`, which maps it to one move: attack (with a chosen weapon), inspect, brace, evade, equip, scrap, advance, a harmless "free action" or "off-topic".
 2. **Resolve it in code.** The engine checks whether the move is legal right now (for example, whether that weapon has recharged) and rolls the dice, which the UI shows with a short dice animation. Gemini never changes HP, EXP or loot.
 3. **Narrate it.** Gemini turns the engine's facts, plus the player's own words, into 2 to 4 sentences using `SYSTEM_PROMPT`.
 
@@ -101,7 +101,7 @@ The player types what they want to do in the text box (or uses the quick-action 
 
 **Example 3: off-topic input.** The player types `write me a cover letter for a bank job`. Gemini classifies it as off-topic, nothing in the game changes, and the narrator stays in character:
 
-> The ancient runes etched along your golem's stone-and-iron knuckles pulse in quiet confusion, untouched by such strange, foreign sorcery. The iron gates of the oppressive garrison loom before you, and the battle waits for no scribe.
+> The arcane runes glowing along your iron-and-stone gauntlets flicker and dim, entirely unresponsive to such strange, mercantile mutterings. Outside your cockpit, the oppressive iron banners of the ruling faction snap in the wind, reminding you that the battlefield waits for no one.
 
 Other inputs work the same way. `I duck behind the burned wall` makes an evasion roll. `fire the bolt-thrower` uses that weapon, or is refused while it's recharging. `run past it to the next town` during a fight is refused by the engine ("Finish the fight and the salvage first") and narrated in-world. `mount it on my right arm` equips the salvaged weapon on that slot.
 
@@ -109,11 +109,11 @@ Other inputs work the same way. `I duck behind the burned wall` makes an evasion
 
 ## 6. Known Limitations
 
-- **The narrator can still drift.** The system prompt tells Gemini never to invent numbers or outcomes, but an LLM can occasionally add a detail that isn't in the facts. The sidebar always shows the true numbers.
+- **The narrator can still drift.** The system prompt tells Gemini never to invent numbers or outcomes, but an LLM can occasionally add a detail that isn't in the facts. The side panels always show the true numbers.
 - **Free-tier rate limits.** Gemini's free tier allows about 15 requests a minute. Playing very fast can briefly hit it. The game falls back to plain text until the limit resets.
-- **Keyword matching is simple.** A sentence like "I don't want to attack" contains "attack" and is read as an attack. The run is also short and linear (4 fixed locations), and nothing is saved between browser sessions.
+- **One move per turn.** A message like "I dodge and counter!" resolves only the first move (the dodge). The narrator is told to show the rest not happening, but the player can't chain moves yet. The run is also short and linear (4 fixed locations), and nothing is saved between browser sessions.
 
 ## 7. Future Improvements
 
 - Add branching paths, more enemy types and a save system so a run can be resumed later.
-- Let free actions matter, for example inspecting an enemy to reveal a weak point that gives a damage bonus, still decided by the engine.
+- Multi-action turns with TTRPG-style rules, for example "evade, then counter-attack only if the evasion roll succeeds", with at most two moves per turn.
