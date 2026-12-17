@@ -169,8 +169,12 @@ class GameState:
         return self.is_boss and self.enemy_hp <= 0 and self.pending_salvage is None
 
     # --- Actions. Each returns a dict of FACTS for the narrator. ---------
-    def attack(self, slot: str = "best") -> dict:
-        """Fire one weapon (or the fists), let the enemy answer, return the facts."""
+    def attack(self, slot: str = "best", counter: bool = False) -> dict:
+        """Fire one weapon (or the fists), let the enemy answer, return the facts.
+
+        counter=True is the follow-up in a combo: the turn already passed (and the
+        enemy already struck) during the setup move, so time doesn't move again.
+        """
         self._require_combat()
         if slot == "best":
             slot = self.ready_attacks()[0]  # fists are always ready
@@ -195,7 +199,10 @@ class GameState:
             "damage_dealt": dealt,
             "enemy_hp_left": self.enemy_hp,
         }
-        self._tick_cooldowns()
+        if counter:
+            facts["counter"] = True
+        else:
+            self._tick_cooldowns()
         if slot != FISTS:
             self.cooldowns[slot] = weapon.cooldown  # set AFTER the tick
 
@@ -211,8 +218,31 @@ class GameState:
                 final_boss=self.is_boss,
             )
             return facts
-        facts.update(self._enemy_hits())
+        if not counter:
+            facts.update(self._enemy_hits())
         return facts
+
+    def reaction_combo(self, setup: str, slot: str = "best") -> dict:
+        """Evade or inspect, then counter-attack at once, but only if that roll succeeds.
+
+        This is the only combat combo: a successful dodge opens the enemy up, and a
+        spotted weak point can be hit straight away. A failed roll loses the attack.
+        """
+        if setup not in ("evade", "inspect"):
+            raise ValueError("Only evading or inspecting can set up a counter-attack.")
+        first = self.evade() if setup == "evade" else self.inspect()
+        worked = first.get("dodged") or first.get("weak_point_found")
+        if self.is_dead:
+            second = {"action": "counter_missed", "reason": "Your golem has fallen."}
+        elif not worked:
+            what = "dodge failed" if setup == "evade" else "no weak point was found"
+            second = {"action": "counter_missed", "reason": f"The {what}, so there was no opening."}
+        else:
+            try:
+                second = self.attack(slot, counter=True)
+            except ValueError as exc:  # e.g. that weapon is still recharging
+                second = {"action": "counter_missed", "reason": str(exc)}
+        return {"action": "combo", "steps": [first, second]}
 
     def brace(self) -> dict:
         """Raise your guard: no attack, but the enemy's hit is halved."""

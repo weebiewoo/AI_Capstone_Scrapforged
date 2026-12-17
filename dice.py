@@ -32,8 +32,11 @@ def roll_from_facts(facts: dict) -> dict | None:
     return None
 
 
-def show_dice(roll: dict, key: int, animate: bool = True) -> None:
-    """Draw a die that tumbles for a moment (if animate), then lands on the engine's roll."""
+def show_dice(roll: dict, key, animate: bool = True, delay_ms: int = 0) -> None:
+    """Draw a die that tumbles for a moment (if animate), then lands on the engine's roll.
+
+    delay_ms lets a combo's second die start rolling after the first one lands.
+    """
     colour = roll["colour"]  # orange = damage dealt, red = damage taken, green = success
     html = f"""
     <div id="card-{key}" style="font-family: sans-serif; display: flex; align-items: center;
@@ -51,7 +54,8 @@ def show_dice(roll: dict, key: int, animate: bool = True) -> None:
       const die = document.getElementById("die-{key}");
       const res = document.getElementById("res-{key}");
       let ticks = 0;
-      const spin = setInterval(() => {{
+      let spin;
+      setTimeout(() => {{ spin = setInterval(() => {{
         die.textContent = 1 + Math.floor(Math.random() * {PLAYER_DIE});
         die.style.transform = "rotate(" + (Math.random() * 40 - 20) + "deg)";
         if (++ticks >= {12 if animate else 1}) {{
@@ -60,7 +64,7 @@ def show_dice(roll: dict, key: int, animate: bool = True) -> None:
           die.style.transform = "scale(1.2)";
           setTimeout(() => {{ die.style.transform = "scale(1)"; res.style.opacity = 1; }}, 150);
         }}
-      }}, {70 if animate else 1});
+      }}, {70 if animate else 1}); }}, {delay_ms if animate else 0});
     </script>
     """
     components.html(html, height=90)

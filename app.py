@@ -23,8 +23,10 @@ NUMBER_COLOURS = {"damage_dealt": "orange", "damage_taken": "red", "hp_repaired"
 
 
 def number_marks(facts: dict) -> list[tuple[str, str]]:
-    """List each damage or heal number in the facts with its highlight colour."""
-    return [(str(facts[k]), colour) for k, colour in NUMBER_COLOURS.items() if facts.get(k)]
+    """List each damage or heal number in the facts (and combo steps) with its colour."""
+    steps = facts.get("steps", [facts])
+    return [(str(step[k]), colour) for step in steps
+            for k, colour in NUMBER_COLOURS.items() if step.get(k)]
 
 
 def highlight(text: str, marks) -> str:
@@ -41,7 +43,8 @@ def highlight(text: str, marks) -> str:
 def tell(player_line: str | None, facts: dict) -> None:
     """Record the player's action, then the narration of its facts."""
     story = st.session_state.story
-    st.session_state.last_roll = dice.roll_from_facts(facts)  # None if no dice
+    steps = facts.get("steps", [facts])  # a combo turn can roll more than once
+    st.session_state.last_rolls = [r for r in map(dice.roll_from_facts, steps) if r]
     st.session_state.roll_id = st.session_state.get("roll_id", 0) + 1
     if player_line:
         story.append(("user", player_line, {}))
@@ -78,51 +81,90 @@ def act(player_line: str, action, *args, player_said: str | None = None) -> None
     tell(player_line, facts)
 
 
-def handle_typed(text: str) -> None:
-    """Turn the player's typed message into a move, then let the engine run it."""
-    game: GameState = st.session_state.game
-    text = narrator.clean_input(text)
-    if not text:
-        return
-    # Cheap first: short plain commands ("dodge", "scrap it") need no AI.
-    # Anything longer or mixed costs one extra Gemini call to understand.
-    move = narrator.match_keywords(text)
-    if move is None:
-        try:
-            move = narrator.interpret(text, game.situation())
-        except narrator.NarratorError as exc:
-            # Gemini is down or rate-limited: fall back to best-effort keywords,
-            # so typed moves still work. Only truly unclear text becomes flavour.
-            st.session_state.warning = str(exc)
-            move = narrator.match_keywords(text, strict=False) or {"action": "free_action"}
-
+def run_move(game: GameState, move: dict, text: str) -> dict:
+    """Run ONE interpreted move in the engine and return its facts (raises if illegal)."""
     action = move["action"]
     slot = move.get("slot", "any")
     if action == "attack":
         if slot == "any":  # Gemini didn't name one, or keywords were used
             slot = game.find_slot(text)
-        act(text, game.attack, "best" if slot == "any" else slot, player_said=text)
-    elif action == "inspect":
-        act(text, game.inspect, player_said=text)
-    elif action == "brace":
-        act(text, game.brace, player_said=text)
-    elif action == "evade":
-        act(text, game.evade, player_said=text)
-    elif action == "equip":
+        return game.attack("best" if slot == "any" else slot)
+    if action == "inspect":
+        return game.inspect()
+    if action == "brace":
+        return game.brace()
+    if action == "evade":
+        return game.evade()
+    if action == "equip":
         if game.pending_salvage is None:
-            act(text, game.equip_salvage, "left_arm", player_said=text)  # engine refuses
-        else:
-            if slot == "any":  # use a side word from the text, e.g. "my right arm"
-                slot = next((side for side in ("left", "right") if side in text.lower()), "any")
-            act(text, game.equip_salvage, game.pick_slot(slot), player_said=text)
-    elif action == "scrap":
-        act(text, game.scrap_salvage, player_said=text)
-    elif action == "advance":
-        act(text, game.advance, player_said=text)
-    elif action == "off_topic":
-        tell(text, {"action": "off_topic", "player_said": text})
-    else:  # free_action: flavour only, no change to the game state
-        tell(text, {"action": "free_action", "player_said": text, "situation": game.situation()})
+            return game.equip_salvage("left_arm")  # the engine refuses with a reason
+        if slot == "any":  # use a side word from the text, e.g. "my right arm"
+            slot = next((side for side in ("left", "right") if side in text.lower()), "any")
+        return game.equip_salvage(game.pick_slot(slot))
+    if action == "scrap":
+        return game.scrap_salvage()
+    if action == "advance":
+        return game.advance()
+    if action == "off_topic":
+        return {"action": "off_topic"}
+    return {"action": "free_action", "situation": game.situation()}  # flavour only
+
+
+def safe_move(game: GameState, move: dict, text: str) -> dict:
+    """run_move, but an illegal move becomes "blocked" facts instead of an error."""
+    try:
+        return run_move(game, move, text)
+    except ValueError as exc:  # the engine has the final say
+        return {"action": "blocked", "reason": str(exc)}
+
+
+NON_COMBAT = ("equip", "scrap", "advance")
+
+
+def run_turn(game: GameState, moves: list[dict], text: str) -> dict:
+    """Resolve one turn of 1 or 2 moves, following the combo rules."""
+    first = moves[0]
+    if len(moves) == 1:
+        return safe_move(game, first, text)
+    second = moves[1]
+    # Combat combo: evade or inspect, then a counter-attack if the roll succeeds.
+    if first["action"] in ("evade", "inspect") and second["action"] == "attack" and game.in_combat:
+        slot = second.get("slot", "any")
+        slot = game.find_slot(text) if slot == "any" else slot
+        return game.reaction_combo(first["action"], "best" if slot == "any" else slot)
+    # Two non-combat moves ("scrap it and march on") simply happen in order.
+    if first["action"] in NON_COMBAT and second["action"] in NON_COMBAT:
+        return {"action": "combo", "steps": [safe_move(game, first, text), safe_move(game, second, text)]}
+    # Anything else: only the first move happens this turn.
+    facts = safe_move(game, first, text)
+    facts["skipped_move"] = {
+        "move": second["action"],
+        "reason": "One action per turn. Only evade or inspect can set up a counter-attack.",
+    }
+    return facts
+
+
+def handle_typed(text: str) -> None:
+    """Turn the player's typed message into 1 or 2 moves, then let the engine run them."""
+    game: GameState = st.session_state.game
+    text = narrator.clean_input(text)
+    if not text:
+        return
+    # Cheap first: short plain commands ("dodge", "scrap it", "dodge and counter")
+    # need no AI. Anything longer or mixed costs one extra Gemini call.
+    moves = narrator.match_keywords(text)
+    if moves is None:
+        try:
+            moves = narrator.interpret(text, game.situation())
+        except narrator.NarratorError as exc:
+            # Gemini is down or rate-limited: fall back to best-effort keywords,
+            # so typed moves still work. Only truly unclear text becomes flavour.
+            st.session_state.warning = str(exc)
+            moves = narrator.match_keywords(text, strict=False) or [{"action": "free_action"}]
+
+    facts = run_turn(game, moves, text)
+    facts["player_said"] = text
+    tell(text, facts)
 
 
 def hp_bar(label: str, current: int, maximum: int, colour: str) -> None:
@@ -255,10 +297,11 @@ for role, text, *extra in st.session_state.story:  # extra = number colours, if 
     marks = extra[0] if extra else {}
     with st.chat_message(role, avatar="🗿" if role == "user" else "📜"):
         st.markdown(highlight(text, marks))
-if st.session_state.get("last_roll"):
+if st.session_state.get("last_rolls"):
     new_roll = st.session_state.roll_id != st.session_state.get("shown_roll_id")
     st.session_state.shown_roll_id = st.session_state.roll_id
-    dice.show_dice(st.session_state.last_roll, st.session_state.roll_id, animate=new_roll)
+    for i, roll in enumerate(st.session_state.last_rolls):  # combos roll one die per step
+        dice.show_dice(roll, f"{st.session_state.roll_id}-{i}", animate=new_roll, delay_ms=i * 1100)
 if st.session_state.warning:
     st.warning(f"AI offline, using the simple fallback. ({st.session_state.warning})")
 
@@ -302,6 +345,10 @@ elif show_quick:
                 st.rerun()
             if st.button("💨 Evade", help="Evasion roll: on 4+, dodge the hit completely"):
                 act("I dive for cover.", game.evade)
+                st.rerun()
+            if st.button("💨⚔️ Dodge & counter",
+                         help="Evasion roll: on 4+, dodge AND strike back with your best ready weapon. On a miss, no counter."):
+                act("I dodge and counter!", game.reaction_combo, "evade")
                 st.rerun()
     elif game.pending_salvage:
         weapon = game.pending_salvage
