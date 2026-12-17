@@ -19,7 +19,7 @@ When an LLM runs a text adventure on its own, it forgets HP, invents loot and le
 | --- | --- |
 | `engine.py` | Game rules and state: HP, EXP, levels, loadout, dice, locations |
 | `narrator.py` | `SYSTEM_PROMPT` and `INTERPRETER_PROMPT` constants, Gemini calls, error handling and no-AI fallbacks |
-| `app.py` | Streamlit UI: story chat with a text box for typed actions and colour-coded damage, a collapsible player sidebar (HP, EXP, loadout, cooldowns, location) and a toggleable enemy panel |
+| `app.py` | Streamlit UI: story chat with a text box for typed actions and colour-coded damage, matching collapsible side panels for the player golem (HP, EXP, loadout, cooldowns) and the enemy (HP, armament, salvage) |
 | `dice.py` | TTRPG-style dice animation that shows each roll the engine made |
 
 ### How combat works

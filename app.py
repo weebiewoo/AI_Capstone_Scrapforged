@@ -12,7 +12,8 @@ import streamlit as st
 
 import dice
 import narrator
-from engine import EXP_PER_LEVEL, FISTS, MAX_HP, SLOTS, WEAK_POINT_BONUS, GameState
+from engine import (ENEMY_HIT_MAX, ENEMY_HIT_MIN, EXP_PER_LEVEL, FISTS, MAX_HP, SLOTS,
+                    WEAK_POINT_BONUS, GameState)
 
 st.set_page_config(page_title="Scrapforged", page_icon="⚙️", layout="wide")
 
@@ -131,75 +132,125 @@ def hp_bar(label: str, current: int, maximum: int, colour: str) -> None:
     )
 
 
+PANEL_WIDTH = "min(300px, 26vw)"
+
+
+def add_side_panel_css(left: bool, right: bool) -> None:
+    """Pin the player panel to the left edge and the enemy panel to the right."""
+    dark = st.context.theme.type != "light"
+    panel_bg = "rgb(33, 32, 29)" if dark else "rgb(240, 242, 246)"
+    pad_left = f"calc({PANEL_WIDTH} + 2rem)" if left else "5rem"
+    pad_right = f"calc({PANEL_WIDTH} + 2rem)" if right else "5rem"
+    st.markdown(
+        f"""<style>
+        .st-key-player_panel, .st-key-enemy_panel {{
+            position: fixed; top: 0; bottom: 0; width: {PANEL_WIDTH};
+            padding: 4.5rem 1.25rem 1.5rem; overflow-y: auto;
+            background: {panel_bg}; z-index: 999989;  /* just under the top menu bar */
+        }}
+        .st-key-player_panel {{ left: 0; }}
+        .st-key-enemy_panel {{ right: 0; }}
+        [data-testid="stMainBlockContainer"], [data-testid="stBottomBlockContainer"] {{
+            padding-left: {pad_left}; padding-right: {pad_right}; max-width: none;
+        }}
+        </style>""",
+        unsafe_allow_html=True,
+    )
+
+
 if "game" not in st.session_state:
     new_game()
 game: GameState = st.session_state.game
-
-# --- Left sidebar: the player's golem (collapse it with its << button) ---
-with st.sidebar:
-    st.header("Golem status")
-    hp_bar("HP", game.hp, MAX_HP, "#43a047")
-    exp_into_level = game.exp % EXP_PER_LEVEL
-    st.progress(exp_into_level / EXP_PER_LEVEL,
-                text=f"Level {game.level}  ·  EXP {exp_into_level} / {EXP_PER_LEVEL}")
-    if game.weak_point:
-        st.caption(f"Weak point spotted: +{WEAK_POINT_BONUS} damage on your next attack")
-    if game.level_bonus:
-        st.caption(f"Level bonus: +{game.level_bonus} damage on every attack")
-
-    st.subheader("Loadout")
-    for slot in (*SLOTS, FISTS):
-        weapon = game.weapon_in(slot)
-        label = slot.replace("_", " ").title()
-        if weapon is None:
-            st.write(f"**{label}:** empty")
-            continue
-        if game.is_ready(slot):
-            status = "ready"
-        else:
-            status = f"recharging, {game.cooldowns[slot]} turn(s)"
-        cd = f", cooldown {weapon.cooldown}" if weapon.cooldown else ""
-        st.write(f"**{label}:** {weapon.name}  \n{weapon.damage} dmg{cd} · *{status}*")
-
-    st.subheader("Location")
-    st.write(f"{game.location.name}  ({game.location_index + 1}/{len(game.world)})")
-
-    st.divider()
-    if st.button("Restart run"):
-        new_game()
-        st.rerun()
 
 # --- Header with panel toggles --------------------------------------------
 title_col, toggle_col = st.columns([3, 2], vertical_alignment="bottom")
 title_col.title("Scrapforged")
 with toggle_col, st.container(horizontal=True, horizontal_alignment="right"):
+    show_player = st.toggle("Golem panel", value=True, key="show_player")
     show_enemy = st.toggle("Enemy panel", value=True, key="show_enemy")
     show_quick = st.toggle("Quick actions", value=True, key="show_quick")
 
-# --- Main area: the story, with the enemy panel on the right --------------
-enemy_on_field = game.in_combat or game.pending_salvage is not None
-if show_enemy and enemy_on_field:
-    story_col, enemy_col = st.columns([3, 1], gap="large")
-else:
-    story_col, enemy_col = st.container(), None
+# Streamlit only has a LEFT sidebar, so both side panels are ordinary
+# containers pinned to the screen edges with a little CSS. That keeps them
+# symmetrical and lets the toggles above (or each panel's « » button) hide them.
+add_side_panel_css(show_player, show_enemy)
 
-with story_col:
-    for role, text, *extra in st.session_state.story:  # extra = number colours, if any
-        marks = extra[0] if extra else {}
-        with st.chat_message(role, avatar="🗿" if role == "user" else "📜"):
-            st.markdown(highlight(text, marks))
-    if st.session_state.get("last_roll"):
-        dice.show_dice(st.session_state.last_roll, st.session_state.roll_id)
-    if st.session_state.warning:
-        st.warning(f"AI offline, using the simple fallback. ({st.session_state.warning})")
 
-if enemy_col is not None:
-    with enemy_col:
-        st.subheader(game.enemy.name)
-        hp_bar("HP", game.enemy_hp, game.enemy.hp, "#e53935")
-        st.caption("Boss" if game.is_boss else game.location.name)
-        if game.enemy_hp == 0:
-            st.caption("Destroyed")
+def hide_panel(key: str) -> None:
+    """Button callback: switch a panel's toggle off (runs before the toggle redraws)."""
+    st.session_state[key] = False
+
+
+# --- Left panel: the player's golem ----------------------------------------
+if show_player:
+    with st.container(key="player_panel"):
+        head, close = st.columns([4, 1], vertical_alignment="center")
+        head.subheader("Golem status")
+        close.button("«", key="close_player", on_click=hide_panel, args=("show_player",),
+                     help="Hide this panel (turn it back on with 'Golem panel')")
+        hp_bar("HP", game.hp, MAX_HP, "#43a047")
+        exp_into_level = game.exp % EXP_PER_LEVEL
+        st.progress(exp_into_level / EXP_PER_LEVEL,
+                    text=f"Level {game.level}  ·  EXP {exp_into_level} / {EXP_PER_LEVEL}")
+        if game.weak_point:
+            st.caption(f"Weak point spotted: +{WEAK_POINT_BONUS} damage on your next attack")
+        if game.level_bonus:
+            st.caption(f"Level bonus: +{game.level_bonus} damage on every attack")
+
+        st.markdown("**Loadout**")
+        for slot in (*SLOTS, FISTS):
+            weapon = game.weapon_in(slot)
+            label = slot.replace("_", " ").title()
+            if weapon is None:
+                st.write(f"**{label}:** empty")
+                continue
+            if game.is_ready(slot):
+                status = "ready"
+            else:
+                status = f"recharging, {game.cooldowns[slot]} turn(s)"
+            cd = f", cooldown {weapon.cooldown}" if weapon.cooldown else ""
+            st.write(f"**{label}:** {weapon.name}  \n{weapon.damage} dmg{cd} · *{status}*")
+
+        st.markdown("**Location**")
+        st.write(f"{game.location.name}  ({game.location_index + 1}/{len(game.world)})")
+        st.divider()
+        if st.button("Restart run"):
+            new_game()
+            st.rerun()
+
+# --- Right panel: the enemy, mirroring the player's panel ------------------
+if show_enemy:
+    with st.container(key="enemy_panel"):
+        head, close = st.columns([4, 1], vertical_alignment="center")
+        head.subheader("Enemy status")
+        close.button("»", key="close_enemy", on_click=hide_panel, args=("show_enemy",),
+                     help="Hide this panel (turn it back on with 'Enemy panel')")
+        enemy = game.enemy
+        if game.in_combat or game.pending_salvage is not None:
+            st.markdown(f"**{enemy.name}**" + ("  · *Boss*" if game.is_boss else ""))
+            hp_bar("HP", game.enemy_hp, enemy.hp, "#e53935")
+            if game.enemy_hp == 0:
+                st.caption("Destroyed")
+            st.markdown("**Armament**")
+            st.write(f"{enemy.weapon.name}  \nHits for {ENEMY_HIT_MIN}–{ENEMY_HIT_MAX} each turn")
+            st.markdown("**Salvage**")
+            st.write(f"Drops the {enemy.weapon.name}  \n{enemy.weapon.damage} dmg, cooldown "
+                     f"{enemy.weapon.cooldown}, {enemy.weapon.kind} slot")
+        else:
+            st.write("No enemy in sight.")
+        st.markdown("**Location**")
+        st.write(game.location.name)
+        st.caption(game.location.description)
+
+# --- Main area: the story ---------------------------------------------------
+for role, text, *extra in st.session_state.story:  # extra = number colours, if any
+    marks = extra[0] if extra else {}
+    with st.chat_message(role, avatar="🗿" if role == "user" else "📜"):
+        st.markdown(highlight(text, marks))
+if st.session_state.get("last_roll"):
+    dice.show_dice(st.session_state.last_roll, st.session_state.roll_id)
+if st.session_state.warning:
+    st.warning(f"AI offline, using the simple fallback. ({st.session_state.warning})")
 
 # --- Input: type what you want to do (the main way to play) --------------
 game_over = game.is_dead or game.victory
