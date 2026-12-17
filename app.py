@@ -194,23 +194,38 @@ def hp_bar(label: str, current: int, maximum: int, colour: str) -> None:
 PANEL_WIDTH = "min(300px, 26vw)"
 
 
+PANEL_STRIP = "3rem"  # how much of a collapsed panel stays on screen (its arrow)
+SLIDE = "transform 0.35s ease, padding 0.35s ease"
+
+
 def add_side_panel_css(left: bool, right: bool) -> None:
-    """Pin the player panel to the left edge and the enemy panel to the right."""
+    """Pin the panels to the screen edges; a collapsed panel slides out, leaving its arrow."""
     dark = st.context.theme.type != "light"
     panel_bg = "rgb(33, 32, 29)" if dark else "rgb(240, 242, 246)"
-    pad_left = f"calc({PANEL_WIDTH} + 2rem)" if left else "5rem"
-    pad_right = f"calc({PANEL_WIDTH} + 2rem)" if right else "5rem"
+    pad_left = f"calc({PANEL_WIDTH} + 2rem)" if left else f"calc({PANEL_STRIP} + 2rem)"
+    pad_right = f"calc({PANEL_WIDTH} + 2rem)" if right else f"calc({PANEL_STRIP} + 2rem)"
+    # Slide almost all the way off screen; the strip with the arrow stays visible.
+    left_shift = "none" if left else f"translateX(calc(-100% + {PANEL_STRIP}))"
+    right_shift = "none" if right else f"translateX(calc(100% - {PANEL_STRIP}))"
     st.markdown(
         f"""<style>
         .st-key-player_panel, .st-key-enemy_panel {{
             position: fixed; top: 0; bottom: 0; width: {PANEL_WIDTH};
-            padding: 4.5rem 1.25rem 1.5rem; overflow-y: auto;
+            padding: 4.5rem 1.25rem 1.5rem; overflow-y: auto; overflow-x: hidden;
             background: {panel_bg}; z-index: 999989;  /* just under the top menu bar */
+            transition: {SLIDE};
         }}
-        .st-key-player_panel {{ left: 0; }}
-        .st-key-enemy_panel {{ right: 0; }}
+        /* Keep the inner edge free for the arrow, so a collapsed strip shows only it. */
+        .st-key-player_panel {{ left: 0; padding-right: {PANEL_STRIP}; transform: {left_shift} !important; }}
+        .st-key-enemy_panel {{ right: 0; padding-left: {PANEL_STRIP}; transform: {right_shift} !important; }}
+        .st-key-toggle_player, .st-key-toggle_enemy {{
+            position: absolute; top: 4.6rem; width: auto !important; z-index: 1;
+        }}
+        .st-key-toggle_player {{ right: 0.4rem; }}
+        .st-key-toggle_enemy {{ left: 0.4rem; }}
         [data-testid="stMainBlockContainer"], [data-testid="stBottomBlockContainer"] {{
             padding-left: {pad_left}; padding-right: {pad_right}; max-width: none;
+            transition: {SLIDE};
         }}
         </style>""",
         unsafe_allow_html=True,
@@ -231,88 +246,86 @@ game: GameState = st.session_state.game
 title_col, toggle_col = st.columns([3, 2], vertical_alignment="bottom")
 title_col.title("Scrapforged")
 with toggle_col, st.container(horizontal=True, horizontal_alignment="right"):
-    show_player = st.toggle("Golem panel", value=True, key="show_player")
-    show_enemy = st.toggle("Enemy panel", value=True, key="show_enemy")
     show_quick = st.toggle("Quick actions", value=True, key="show_quick")
-    if not show_player and st.button("Restart run", key="restart_header"):
+    if not st.session_state.get("player_open", True) and st.button("Restart run", key="restart_header"):
         new_game()
         st.rerun()
 
 # Streamlit only has a LEFT sidebar, so both side panels are ordinary
 # containers pinned to the screen edges with a little CSS. That keeps them
-# symmetrical and lets the toggles above (or each panel's « » button) hide them.
+# symmetrical. Each panel's arrow button slides it in or out.
+show_player = st.session_state.setdefault("player_open", True)
+show_enemy = st.session_state.setdefault("enemy_open", True)
 add_side_panel_css(show_player, show_enemy)
 
 
-def hide_panel(key: str) -> None:
-    """Button callback: switch a panel's toggle off (runs before the toggle redraws)."""
-    st.session_state[key] = False
+def flip_panel(key: str) -> None:
+    """Arrow button callback: open a collapsed panel, or collapse an open one."""
+    st.session_state[key] = not st.session_state[key]
 
 
 # --- Left panel: the player's golem ----------------------------------------
-if show_player:
-    with st.container(key="player_panel"):
-        head, close = st.columns([4, 1], vertical_alignment="center")
-        head.subheader("Golem status")
-        close.button("«", key="close_player", on_click=hide_panel, args=("show_player",),
-                     help="Hide this panel (turn it back on with 'Golem panel')")
-        hp_bar("HP", game.hp, MAX_HP, "#43a047")
-        exp_into_level = game.exp % EXP_PER_LEVEL
-        st.progress(exp_into_level / EXP_PER_LEVEL,
-                    text=f"Level {game.level}  ·  EXP {exp_into_level} / {EXP_PER_LEVEL}")
-        if game.weak_point:
-            st.caption(f"Weak point spotted: {WEAK_POINT_MULTIPLIER}x damage on your next attack")
-        if game.level_bonus:
-            st.caption(f"Level bonus: +{game.level_bonus} damage on every attack")
+# Both panels are always drawn: collapsing only slides them off screen (CSS),
+# which is what lets the slide animate.
+with st.container(key="player_panel"):
+    st.button("«" if show_player else "»", key="toggle_player", on_click=flip_panel,
+              args=("player_open",), help="Hide this panel" if show_player else "Show the golem panel")
+    st.subheader("Golem status")
+    hp_bar("HP", game.hp, MAX_HP, "#43a047")
+    exp_into_level = game.exp % EXP_PER_LEVEL
+    st.progress(exp_into_level / EXP_PER_LEVEL,
+                text=f"Level {game.level}  ·  EXP {exp_into_level} / {EXP_PER_LEVEL}")
+    if game.weak_point:
+        st.caption(f"Weak point spotted: {WEAK_POINT_MULTIPLIER}x damage on your next attack")
+    if game.level_bonus:
+        st.caption(f"Level bonus: +{game.level_bonus} damage on every attack")
 
-        st.markdown("**Loadout**")
-        for slot in (*SLOTS, FISTS):
-            weapon = game.weapon_in(slot)
-            label = slot.replace("_", " ").title()
-            if weapon is None:
-                st.write(f"**{label}:** empty")
-                continue
-            if game.is_ready(slot):
-                status = "ready"
-            else:
-                status = f"recharging, {game.cooldowns[slot]} turn(s)"
-            cd = f", cooldown {weapon.cooldown}" if weapon.cooldown else ""
-            st.write(f"**{label}:** {weapon.name}  \n{weapon.damage} dmg{cd} · *{status}*")
+    st.markdown("**Loadout**")
+    for slot in (*SLOTS, FISTS):
+        weapon = game.weapon_in(slot)
+        label = slot.replace("_", " ").title()
+        if weapon is None:
+            st.write(f"**{label}:** empty")
+            continue
+        if game.is_ready(slot):
+            status = "ready"
+        else:
+            status = f"recharging, {game.cooldowns[slot]} turn(s)"
+        cd = f", cooldown {weapon.cooldown}" if weapon.cooldown else ""
+        st.write(f"**{label}:** {weapon.name}  \n{weapon.damage} dmg{cd} · *{status}*")
 
-        st.markdown("**Location**")
-        st.write(f"{game.location.name}  ({game.location_index + 1}/{len(game.world)})")
-        st.divider()
-        if st.button("Restart run"):
-            new_game()
-            st.rerun()
+    st.markdown("**Location**")
+    st.write(f"{game.location.name}  ({game.location_index + 1}/{len(game.world)})")
+    st.divider()
+    if st.button("Restart run"):
+        new_game()
+        st.rerun()
 
 # --- Right panel: the enemy, mirroring the player's panel ------------------
-if show_enemy:
-    with st.container(key="enemy_panel"):
-        head, close = st.columns([4, 1], vertical_alignment="center")
-        head.subheader("Enemy status")
-        close.button("»", key="close_enemy", on_click=hide_panel, args=("show_enemy",),
-                     help="Hide this panel (turn it back on with 'Enemy panel')")
-        enemy = game.enemy
-        if game.in_combat or game.pending_salvage is not None:
-            st.markdown(f"**{enemy.name}**" + ("  · *Boss*" if game.is_boss else ""))
-            hp_bar("HP", game.enemy_hp, enemy.hp, "#e53935")
-            if game.enemy_hp == 0:
-                st.caption("Destroyed")
-            if game.enemy_effects:
-                st.markdown("**Conditions**")
-                for name, left in game.enemy_effects.items():
-                    st.write(f"{name.title()}: {IMPROVISE_EFFECTS[name][0]} ({left} left)")
-            st.markdown("**Armament**")
-            st.write(f"{enemy.weapon.name}  \nHits for {ENEMY_HIT_MIN}–{ENEMY_HIT_MAX} each turn")
-            st.markdown("**Salvage**")
-            st.write(f"Drops the {enemy.weapon.name}  \n{enemy.weapon.damage} dmg, cooldown "
-                     f"{enemy.weapon.cooldown}, {enemy.weapon.kind} slot")
-        else:
-            st.write("No enemy in sight.")
-        st.markdown("**Location**")
-        st.write(game.location.name)
-        st.caption(game.location.description)
+with st.container(key="enemy_panel"):
+    st.button("»" if show_enemy else "«", key="toggle_enemy", on_click=flip_panel,
+              args=("enemy_open",), help="Hide this panel" if show_enemy else "Show the enemy panel")
+    st.subheader("Enemy status")
+    enemy = game.enemy
+    if game.in_combat or game.pending_salvage is not None:
+        st.markdown(f"**{enemy.name}**" + ("  · *Boss*" if game.is_boss else ""))
+        hp_bar("HP", game.enemy_hp, enemy.hp, "#e53935")
+        if game.enemy_hp == 0:
+            st.caption("Destroyed")
+        if game.enemy_effects:
+            st.markdown("**Conditions**")
+            for name, left in game.enemy_effects.items():
+                st.write(f"{name.title()}: {IMPROVISE_EFFECTS[name][0]} ({left} left)")
+        st.markdown("**Armament**")
+        st.write(f"{enemy.weapon.name}  \nHits for {ENEMY_HIT_MIN}–{ENEMY_HIT_MAX} each turn")
+        st.markdown("**Salvage**")
+        st.write(f"Drops the {enemy.weapon.name}  \n{enemy.weapon.damage} dmg, cooldown "
+                 f"{enemy.weapon.cooldown}, {enemy.weapon.kind} slot")
+    else:
+        st.write("No enemy in sight.")
+    st.markdown("**Location**")
+    st.write(game.location.name)
+    st.caption(game.location.description)
 
 # --- Main area: the story ---------------------------------------------------
 for role, text, *extra in st.session_state.story:  # extra = number colours, if any
