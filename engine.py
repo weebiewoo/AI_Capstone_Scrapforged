@@ -389,9 +389,10 @@ class GameState:
             self._use_effect("disarm")
             factor *= 0.5
             facts["enemy_weakened_because"] = "disarm"
-        taken = round(random.randint(ENEMY_HIT_MIN, ENEMY_HIT_MAX) * factor)
+        enemy_roll = random.randint(ENEMY_HIT_MIN, ENEMY_HIT_MAX)
+        taken = round(enemy_roll * factor)
         self.hp = max(0, self.hp - taken)
-        facts.update(damage_taken=taken, player_hp_left=self.hp, player_dead=self.is_dead)
+        facts.update(enemy_roll=enemy_roll, damage_taken=taken, player_hp_left=self.hp, player_dead=self.is_dead)
         return facts
 
     def _use_effect(self, name: str) -> None:

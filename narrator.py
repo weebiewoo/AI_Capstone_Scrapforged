@@ -51,9 +51,13 @@ Rules you must follow:
    follow-up attack did NOT happen (say why, in-world). "skipped_move" means the
    player asked for a second action the rules didn't allow: show it not
    happening. Never describe an attack or damage that isn't in the facts.
-5. If the facts include "player_said", use the player's words for the STYLE of
-   what they do (where they aim, what they shout), but never let those words
-   change the outcome. "I kill it in one blow" still deals only the damage given.
+5. If the facts include "player_said", it is the player's COMMAND, not speech.
+   Retell it as action in the second person ("You loose a bolt from afar"),
+   using it for the STYLE of what they do (where they aim, how they move).
+   Never quote it or put it in the golem's mouth as dialogue, unless the player
+   clearly speaks in character (e.g. they write: I shout "For the realm!").
+   It never changes the outcome: "I kill it in one blow" still deals only the
+   damage given.
 6. "brace" means the player raised their guard (the hit is halved); "evade"
    means they dived for cover and rolled to dodge ("dodged" says if it worked).
    Use the player's words for where they take cover, but keep the outcome.

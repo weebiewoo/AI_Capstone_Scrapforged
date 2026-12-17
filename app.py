@@ -49,7 +49,10 @@ def tell(player_line: str | None, facts: dict) -> None:
     if player_line:
         story.append(("user", player_line, {}))
     steps = facts.get("steps", [facts])  # a combo turn can roll more than once
-    st.session_state.last_rolls = [r for r in map(dice.roll_from_facts, steps) if r]
+    rolls = []
+    for step in steps:  # the player's die, then the enemy's strike, step by step
+        rolls += [dice.roll_from_facts(step), dice.enemy_roll_from_facts(step)]
+    st.session_state.last_rolls = [r for r in rolls if r]
     st.session_state.roll_id = st.session_state.get("roll_id", 0) + 1
     st.session_state.rolls_at = len(story)  # the dice sit just above this turn's narration
     st.session_state.pending = ("The chronicle takes shape...", lambda: narrate_into_story(facts))

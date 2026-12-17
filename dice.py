@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import streamlit.components.v1 as components
 
-from engine import CHECK_DIE, PLAYER_DIE, WEAK_POINT_MULTIPLIER
+from engine import CHECK_DIE, ENEMY_HIT_MAX, ENEMY_HIT_MIN, PLAYER_DIE, WEAK_POINT_MULTIPLIER
 
 
 def check_roll(facts: dict, key: str, label: str, result: str, success: bool, fail_colour: str) -> dict:
@@ -49,6 +49,25 @@ def roll_from_facts(facts: dict) -> dict | None:
     return None
 
 
+def enemy_roll_from_facts(facts: dict) -> dict | None:
+    """The enemy's strike as a die (ENEMY_HIT_MIN to ENEMY_HIT_MAX), if it attacked.
+
+    Evade already shows the hit on its own die, so it gets no second one.
+    """
+    if "enemy_roll" not in facts or facts.get("action") == "evade":
+        return None
+    taken = facts["damage_taken"]
+    if facts.get("enemy_missed_because"):
+        result = f"Misses! ({facts['enemy_missed_because']})"
+    elif taken != facts["enemy_roll"]:  # halved by a brace or a disarm
+        reason = "disarmed" if facts.get("enemy_weakened_because") else "braced"
+        result = f"{facts['enemy_roll']} halved ({reason}) = hits you for {taken}"
+    else:
+        result = f"Hits you for {taken}"
+    return {"label": "Enemy strike", "value": facts["enemy_roll"], "low": ENEMY_HIT_MIN,
+            "sides": ENEMY_HIT_MAX, "result": result, "colour": "#9e9e9e" if taken == 0 else "#e53935"}
+
+
 def show_dice(roll: dict, key, animate: bool = True, delay_ms: int = 0) -> None:
     """Draw the dice tumbling for a moment (if animate), then landing on the engine's roll.
 
@@ -56,6 +75,8 @@ def show_dice(roll: dict, key, animate: bool = True, delay_ms: int = 0) -> None:
     delay_ms lets a combo's second roll start after the first one lands.
     """
     sides = roll.get("sides", PLAYER_DIE)
+    low = roll.get("low", 1)  # the enemy's strike rolls 10-20, not 1-20
+    die_name = f"d{sides}" if low == 1 else f"{low}–{sides}"
     colour = roll["colour"]  # orange = damage dealt, red = damage taken, green = success
     values = roll.get("values", [roll["value"]])
     kept = values.index(roll["value"])
@@ -69,7 +90,7 @@ def show_dice(roll: dict, key, animate: bool = True, delay_ms: int = 0) -> None:
          gap: 16px; padding: 10px 14px; border-radius: 12px; background: #1f2430; color: #f2f2f2;">
       <div style="display: flex; gap: 8px;">{dice_html}</div>
       <div>
-        <div style="font-size: 13px; opacity: 0.75;">{roll['label']} · d{sides}</div>
+        <div style="font-size: 13px; opacity: 0.75;">{roll['label']} · {die_name}</div>
         <div id="res-{key}" style="font-size: 18px; font-weight: bold; color: {colour};
              opacity: 0; transition: opacity 0.4s;">{roll['result']}</div>
       </div>
@@ -83,7 +104,7 @@ def show_dice(roll: dict, key, animate: bool = True, delay_ms: int = 0) -> None:
       let spin;
       setTimeout(() => {{ spin = setInterval(() => {{
         dice.forEach(die => {{
-          die.textContent = 1 + Math.floor(Math.random() * {sides});
+          die.textContent = {low} + Math.floor(Math.random() * {sides - low + 1});
           die.style.transform = "rotate(" + (Math.random() * 40 - 20) + "deg)";
         }});
         if (++ticks >= {12 if animate else 1}) {{
