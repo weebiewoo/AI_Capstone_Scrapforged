@@ -41,13 +41,23 @@ def highlight(text: str, marks) -> str:
 
 
 def tell(player_line: str | None, facts: dict) -> None:
-    """Record the player's action, then the narration of its facts."""
+    """Record the player's action and its dice now; narrate on the next redraw.
+
+    Splitting it lets the dice animate on screen first, while Gemini writes.
+    """
     story = st.session_state.story
+    if player_line:
+        story.append(("user", player_line, {}))
     steps = facts.get("steps", [facts])  # a combo turn can roll more than once
     st.session_state.last_rolls = [r for r in map(dice.roll_from_facts, steps) if r]
     st.session_state.roll_id = st.session_state.get("roll_id", 0) + 1
-    if player_line:
-        story.append(("user", player_line, {}))
+    st.session_state.rolls_at = len(story)  # the dice sit just above this turn's narration
+    st.session_state.pending = ("The chronicle takes shape...", lambda: narrate_into_story(facts))
+
+
+def narrate_into_story(facts: dict) -> None:
+    """Ask Gemini to narrate the facts (or use the fallback) and add it to the story."""
+    story = st.session_state.story
     try:
         text = narrator.narrate(facts, [entry[1] for entry in story])
     except narrator.NarratorError as exc:
@@ -191,7 +201,9 @@ def queue_turn(player_line: str, work) -> None:
     rerun: the next run draws the message, then runs the work under a spinner.
     """
     st.session_state.story.append(("user", player_line, {}))
-    st.session_state.pending = work
+    st.session_state.warning = None  # messages describe this new turn only
+    st.session_state.note = None
+    st.session_state.pending = ("The runes flicker as your golem's will takes shape...", work)
     st.rerun()
 
 
@@ -349,23 +361,33 @@ with st.container(key="enemy_panel"):
     st.caption(game.location.description)
 
 # --- Main area: the story ---------------------------------------------------
-for role, text, *extra in st.session_state.story:  # extra = number colours, if any
-    marks = extra[0] if extra else {}
-    with st.chat_message(role, avatar="🗿" if role == "user" else "📜"):
-        st.markdown(highlight(text, marks))
-pending = st.session_state.pop("pending", None)
-if pending is not None:  # a turn was just submitted: its line is drawn above
-    st.session_state.warning = None  # messages describe THIS turn only
-    st.session_state.note = None
-    with st.chat_message("assistant", avatar="📜"):
-        with st.spinner("The runes flicker as your golem's will takes shape..."):
-            pending()
-    st.rerun()
-if st.session_state.get("last_rolls"):
+def draw_last_rolls() -> None:
+    """Show the latest turn's dice; they only tumble the first time they're drawn."""
     new_roll = st.session_state.roll_id != st.session_state.get("shown_roll_id")
     st.session_state.shown_roll_id = st.session_state.roll_id
     for i, roll in enumerate(st.session_state.last_rolls):  # combos roll one die per step
         dice.show_dice(roll, f"{st.session_state.roll_id}-{i}", animate=new_roll, delay_ms=i * 1100)
+
+
+story = st.session_state.story
+rolls_at = st.session_state.get("rolls_at", -1) if st.session_state.get("last_rolls") else -1
+for index, (role, text, *extra) in enumerate(story):  # extra = number colours, if any
+    if index == rolls_at:
+        draw_last_rolls()
+    marks = extra[0] if extra else {}
+    with st.chat_message(role, avatar="🗿" if role == "user" else "📜"):
+        st.markdown(highlight(text, marks))
+if rolls_at == len(story):  # the narration for these dice is still being written
+    draw_last_rolls()
+# A turn happens in steps over several redraws: understand + resolve the move,
+# then (with the dice already on screen) narrate it. Each step runs here.
+pending = st.session_state.pop("pending", None)
+if pending is not None:
+    label, work = pending if isinstance(pending, tuple) else ("Thinking...", pending)
+    with st.chat_message("assistant", avatar="📜"):
+        with st.spinner(label):
+            work()
+    st.rerun()
 if st.session_state.warning:  # set only when the narration itself fell back
     st.warning(f"AI narration offline, using the simple fallback. ({st.session_state.warning})")
 if st.session_state.get("note"):
