@@ -37,15 +37,15 @@ REPAIR_ON_ADVANCE = 22  # field repairs between locations (capped at MAX_HP)
 DIFFICULTY_CLASSES = {"easy": 8, "normal": 12, "hard": 16}  # d20 target
 IMPROVISE_EFFECTS = {
     # name: (what it does, minimum difficulty so strong effects can't be cheap)
-    "blind": ("the enemy misses this attack and its next two", "normal"),
-    "stagger": ("the enemy misses this attack and its next three", "hard"),
+    "blind": ("the enemy misses this attack and its next one", "normal"),
+    "stagger": ("the enemy misses this attack, then quickly recovers", "easy"),
     "weak_point": (f"{WEAK_POINT_MULTIPLIER}x damage on your next attack", "easy"),
     "disarm": ("the enemy hits for half damage this turn and the next 4", "normal"),
     "hazard": ("the surroundings crash down on the enemy for 25 damage", "normal"),
 }
 HAZARD_DAMAGE = 25
 # How many enemy attacks each status effect covers, starting with this turn's.
-EFFECT_TURNS = {"blind": 3, "stagger": 4, "disarm": 5}
+EFFECT_TURNS = {"blind": 2, "stagger": 1, "disarm": 5}
 
 # Loadout slots: 2 arms, 2 shoulders. A weapon fits slots of its kind.
 SLOTS = ("left_arm", "right_arm", "left_shoulder", "right_shoulder")

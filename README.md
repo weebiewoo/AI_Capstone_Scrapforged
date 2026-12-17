@@ -39,8 +39,8 @@ Each turn in a fight, the player picks one action. The enemy then hits back for 
 
 | Effect | What it does on a success | Example input | Minimum difficulty |
 | --- | --- | --- | --- |
-| Blind | The enemy misses this attack and its next two | "I throw a handful of ash into its eye slits" | normal (12+) |
-| Stagger | The enemy misses this attack and its next three | "I ram the cart into its legs so it topples" | hard (16+) |
+| Blind | The enemy misses this attack and its next one | "I throw a handful of ash into its eye slits" | normal (12+) |
+| Stagger | The enemy misses this attack, then quickly recovers | "I ram the cart into its legs" | easy (8+) |
 | Disarm | The enemy hits for half damage this turn and the next 4 | "I wrap a chain around its sword arm" | normal (12+) |
 | Hazard | The surroundings hit the enemy for 25 damage | "I kick the burning tower so it collapses on it" | normal (12+) |
 | Weak point | 1.5x damage on your next attack | "I pry a plate loose with my fingers" | easy (8+) |

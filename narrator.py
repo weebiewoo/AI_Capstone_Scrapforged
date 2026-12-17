@@ -93,7 +93,8 @@ Moves:
   could clearly hinder the enemy (throw sand in its eyes, collapse a pillar on
   it, jam its joints with a chain). You are the DM: set "effect" to the closest
   one and "difficulty" to how hard the stunt is:
-    blind = it misses its next attack; stagger = it misses its next 2 attacks;
+    blind = it misses this attack and the next; stagger = it misses only this
+    attack (it recovers quickly);
     weak_point = bonus damage on the next hit; disarm = its hits are halved for
     a while; hazard = the surroundings damage it.
     difficulty: "easy", "normal" or "hard". Be fair: bigger effects and
