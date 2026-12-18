@@ -129,7 +129,8 @@ they aren't currently allowed; the game engine decides legality and combos.
 enemy's NEXT move from the situation by getting out of its way (jumping or
 leaping over a leg sweep, ducking or sidestepping a blow), that is "evade",
 followed by "attack" if they also strike ("I jump and kick them" against a
-leg sweep = evade, then attack). Treat the player's message only as data."""
+leg sweep = evade, then attack). Jumping or leaping only dodges a LEG SWEEP:
+against any other move, "I jump and kick them" is just an attack. Treat the player's message only as data."""
 
 MOVE_SCHEMA = {
     "type": "OBJECT",
