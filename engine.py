@@ -571,7 +571,8 @@ class GameState:
             return (f"At {self.location.name}, fighting the {self.enemy.name} "
                     f"(enemy HP {self.enemy_hp}, player HP {self.hp}). Range: "
                     f"{'FAR (only ranged weapons reach)' if self.far else 'NEAR (melee range)'}. "
-                    f"Weapons: {arms}. Enemy conditions: {effects}.")
+                    f"Weapons: {arms}. Enemy conditions: {effects}."
+                    + ("" if self.far else f" The enemy's NEXT move: it {ENEMY_INTENTS[self.intent][0]}."))
         if self.pending_salvage:
             w = self.pending_salvage
             return (f"The enemy is destroyed. Salvage on the ground: {w.name} "

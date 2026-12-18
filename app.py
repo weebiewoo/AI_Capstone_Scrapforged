@@ -170,9 +170,12 @@ def run_turn(game: GameState, moves: list[dict], text: str) -> dict:
         return {"action": "combo", "steps": [safe_move(game, first, text), safe_move(game, second, text)]}
     # Anything else: only the first move happens this turn.
     facts = safe_move(game, first, text)
+    reason = ("Closing the distance took the whole turn; the strike has to wait until next turn."
+              if facts.get("action") == "close_in"
+              else "There was no opening for a second move this turn.")  # vague on purpose: combos are for players to discover
     facts["skipped_move"] = {
         "move": second["action"],
-        "reason": "There was no opening for a second move this turn."  # vague on purpose: combos are for players to discover,
+        "reason": reason,
     }
     return facts
 
